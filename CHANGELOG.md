@@ -1,5 +1,10 @@
 # 更新日志
 
+## 0.3.1 — 2026-12-26
+
+- 新增配置 `say_mode`（默认 `command`）：回复优先用 Minecraft `/say` 发到服务器公屏，所有玩家可见；失败自动回退到 Numen `say`。设为 `tool` 则只用 Numen say（仅主人客户端可见）。
+- 面板增加 `say_mode` 下拉；保存时校验取值只能是 command / tool。
+
 ## 0.3.0 — 2026-12-26
 
 - 把 Numen MCP 的工具（Lua、Look、Skill、ApiSearch、Memory、TodoWrite 等）注册成 AstrBot LLM 工具，名字带 `numen_` 前缀；`companion` 参数自动填当前同伴，不用手传。

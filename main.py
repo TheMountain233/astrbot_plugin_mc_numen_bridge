@@ -55,6 +55,7 @@ DEFAULTS = {
     "self_mc_name": "",
     "max_buffer": 40,
     "public_flush_seconds": 30,
+    "say_mode": "command",
 }
 
 _QUERY_TAG_RE = re.compile(r"<query([^>]*)>(.*?)</query>", re.S)
@@ -80,6 +81,7 @@ _STR_FIELDS = {
     "chat_listen_host": 64,
     "owner_mc_name": 40,
     "self_mc_name": 40,
+    "say_mode": 16,
 }
 _BOOL_FIELDS = ("chat_listen_enabled",)
 _BARE_NAME_RE = re.compile(r"^([^:：\s]{1,32})[:：]\s*(.+)$")
@@ -89,7 +91,7 @@ _BARE_NAME_RE = re.compile(r"^([^:：\s]{1,32})[:：]\s*(.+)$")
     "mc_bridge",
     "Hikari & TheMountain233（AI 生成）",
     "MC 桥（Numen）：把 Minecraft 里的对话接进 AstrBot 回复管线",
-    "0.3.0",
+    "0.3.1",
 )
 class McBridge(Star):
     def __init__(self, context: Context, config: dict | None = None):
@@ -111,7 +113,7 @@ class McBridge(Star):
         self._buffer_since = 0.0
         self._numen_tools: list[str] = []
         self._tools_registered = False
-        logger.info("[mc_numen_bridge] 已就位（版本 0.3.0，AI 生成）")
+        logger.info("[mc_numen_bridge] 已就位（版本 0.3.1，AI 生成）")
 
     def _note(self, kind: str, text: str) -> None:
         self._notes.append({
@@ -124,7 +126,7 @@ class McBridge(Star):
     def _status_payload(self) -> dict:
         return {
             "ok": True,
-            "version": "0.3.0",
+            "version": "0.3.1",
             "connected": bool(self._connected),
             "mcp_url": self._url,
             "companion": self._str("companion_name"),
@@ -188,6 +190,9 @@ class McBridge(Star):
                 return json_response({"ok": False, "error": f"{key} 太长了（最多 {limit} 字）"},
                                      status_code=400)
             changes[key] = value
+        if "say_mode" in changes and changes["say_mode"] not in ("command", "tool"):
+            return json_response({"ok": False, "error": "say_mode 只能是 command 或 tool"},
+                                 status_code=400)
         token = payload.get("mcp_auth_token")
         if isinstance(token, str) and token.strip():
             token = token.strip()
@@ -616,7 +621,7 @@ class McBridge(Star):
         self._load_server_config()
         await self._rpc("initialize", {
             "protocolVersion": "2025-03-26", "capabilities": {},
-            "clientInfo": {"name": "astrbot-mc-bridge", "version": "0.3.0"},
+            "clientInfo": {"name": "astrbot-mc-bridge", "version": "0.3.1"},
         })
         await self._rpc("notifications/initialized", None, notify=True)
         self._connected = True
@@ -754,10 +759,39 @@ class McBridge(Star):
         if not text:
             return
         try:
-            await self._tool("say", {"companion": self._str("companion_name"),
-                                     "text": text}, timeout=20)
+            said = False
+            if self._str("say_mode").lower() != "tool":
+                said = await self._say_via_command(text)
+            if not said:
+                await self._tool("say", {"companion": self._str("companion_name"),
+                                         "text": text}, timeout=20)
             self._note("say", text[:80])
             logger.info("[mc_numen_bridge] 回复已说进游戏 len=%d", len(text))
         except Exception as exc:
             logger.warning("[mc_numen_bridge] 说进游戏失败 error_type=%s error=%s",
                            type(exc).__name__, str(exc)[:160])
+
+    async def _say_via_command(self, text: str) -> bool:
+        """/say 发到真公屏；失败返回 False 让调用方回退到 Numen say。"""
+        one_line = " ".join(str(text).splitlines()).strip()
+        if not one_line:
+            return False
+        escaped = (one_line.replace("\\", "\\\\").replace('"', '\\"')
+                   .replace("\n", "\\n").replace("\r", "\\r"))
+        code = ('local ok, res = pcall(minecraft.run_command, "say ' + escaped + '")\n'
+                'if not ok then error(tostring(res)) end\n'
+                'return tostring(res and res.output and table.concat(res.output, " ") or "ok")')
+        try:
+            receipt = await self._tool("Lua", {
+                "companion": self._str("companion_name"),
+                "code": code,
+                "description": "用 /say 把回复说到公屏",
+            }, timeout=100)
+        except Exception as exc:
+            logger.warning("[mc_numen_bridge] /say 失败，回退 say error_type=%s error=%s",
+                           type(exc).__name__, str(exc)[:160])
+            return False
+        if not receipt or receipt.lstrip().startswith(("error", "ERR", "x ", "the script")):
+            logger.warning("[mc_numen_bridge] /say 回执异常：%s", receipt[:160])
+            return False
+        return True

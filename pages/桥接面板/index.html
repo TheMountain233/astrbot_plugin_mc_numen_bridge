@@ -79,6 +79,9 @@
     <div class="field"><label>chat_listen_port（1024–65535）</label><input type="number" id="chat_listen_port" min="1024" max="65535" /></div>
   </div>
   <div class="field"><label>max_buffer（公屏旁观缓冲行数 1–200）</label><input type="number" id="max_buffer" min="1" max="200" /></div>
+  <div class="two">
+    <div class="field"><label>say_mode（回复怎么说进游戏）</label><select id="say_mode" style="width:100%;padding:8px 10px;font:inherit;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg)"><option value="command">command · /say 真公屏（所有人可见）</option><option value="tool">tool · Numen say（仅主人可见）</option></select><div class="hint">command 需要 OP 权限，Numen 的 command 权限为 ask 时会先问一次；失败自动回退 say。</div></div>
+  </div>
   <div class="bar">
     <button class="primary" id="saveBtn">保存并应用</button>
     <button id="reloadBtn">重新读取</button>
@@ -145,11 +148,11 @@ async function apiPost(route, body) {
   return j && j.data !== undefined ? j.data : j;
 }
 
-const STR_KEYS = ["mcp_server_name","companion_name","mcp_url","owner_qq","bot_self_id","platform_id","owner_mc_name","self_mc_name","chat_listen_host"];
+const STR_KEYS = ["say_mode","mcp_server_name","companion_name","mcp_url","owner_qq","bot_self_id","platform_id","owner_mc_name","self_mc_name","chat_listen_host"];
 const INT_KEYS = ["public_flush_seconds","poll_wait_seconds","backoff_seconds","chat_listen_port","max_buffer"];
 
 function fillForm(c) {
-  for (const k of STR_KEYS) $(k).value = c[k] == null ? "" : c[k];
+  for (const k of STR_KEYS) { const el = $(k); if (el) el.value = c[k] == null ? "" : c[k]; }
   for (const k of INT_KEYS) $(k).value = c[k] == null ? 0 : c[k];
   $("chat_listen_enabled").checked = !!c.chat_listen_enabled;
   $("mcp_auth_token").value = "";
@@ -213,7 +216,7 @@ async function reloadConfig() {
 async function saveConfig() {
   const msg = $("cfgMsg");
   const body = {};
-  for (const k of STR_KEYS) body[k] = $(k).value.trim();
+  for (const k of STR_KEYS) { const el = $(k); if (el) body[k] = el.value.trim(); }
   for (const k of INT_KEYS) { const v = Number($(k).value); body[k] = Number.isFinite(v) ? Math.round(v) : 0; }
   body.chat_listen_enabled = $("chat_listen_enabled").checked;
   const token = $("mcp_auth_token").value.trim();
