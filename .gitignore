@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+*.egg-info/
+
+# 本地备份 / 编辑器
+*.bak
+*.bak2
+*.bak3
+*.orig
+.vscode/
+.idea/
+.DS_Store
+
+# 含密钥或本机环境的东西，绝不入库
+data/
+mcp_server.json
+*_config.json
+.env
+.env.*
+
+# 打包产物
+*.zip
+dist/
+build/

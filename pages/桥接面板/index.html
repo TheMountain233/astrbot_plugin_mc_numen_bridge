@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>MC 桥（Numen）· 桥接面板</title>
+<script src="/api/plugin/page/bridge-sdk.js"></script>
+<style>
+  :root { color-scheme: light dark; --fg:#1f2328; --muted:#6b7280; --bg:#f7f7f8; --card:#fff; --line:#e5e7eb; --ok:#16a34a; --bad:#dc2626; --accent:#2563eb; }
+  @media (prefers-color-scheme: dark) { :root { --fg:#e6e7ea; --muted:#9aa0a6; --bg:#16171b; --card:#1f2126; --line:#2c2f36; --accent:#60a5fa; } }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:16px; font:14px/1.55 system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; background:var(--bg); color:var(--fg); }
+  h1 { font-size:17px; margin:0 0 2px; }
+  .sub { color:var(--muted); font-size:12px; margin-bottom:14px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; margin-bottom:14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
+  .card .k { color:var(--muted); font-size:12px; }
+  .card .v { font-size:15px; font-weight:600; margin-top:2px; word-break:break-all; }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; vertical-align:1px; }
+  .ok { background:var(--ok); } .bad { background:var(--bad); }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px; margin-bottom:14px; }
+  .panel h2 { font-size:13px; margin:0 0 10px; color:var(--muted); font-weight:600; }
+  .field { margin-bottom:10px; }
+  .field label { display:block; font-size:12px; color:var(--muted); margin-bottom:3px; }
+  .field .hint { font-size:11.5px; color:var(--muted); margin-top:3px; }
+  input[type=text], input[type=password], input[type=number] { width:100%; padding:8px 10px; font:inherit; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--fg); }
+  input[type=text]:focus, input[type=password]:focus, input[type=number]:focus { outline:2px solid var(--accent); outline-offset:-1px; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .check { display:flex; align-items:center; gap:8px; font-size:13px; margin-bottom:10px; }
+  .check input { width:18px; height:18px; }
+  .bar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:4px 0 14px; }
+  button { font:inherit; padding:8px 14px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--fg); cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button:disabled { opacity:.55; cursor:default; }
+  .msg { font-size:12.5px; color:var(--muted); }
+  .msg.err { color:var(--bad); } .msg.good { color:var(--ok); }
+  .row { display:flex; gap:8px; font-size:13px; padding:3px 0; border-bottom:1px dashed var(--line); }
+  .row:last-child { border-bottom:none; }
+  .row .t { color:var(--muted); flex:0 0 64px; font-variant-numeric:tabular-nums; }
+  .row .k2 { flex:0 0 52px; color:var(--muted); }
+  .row .x { flex:1; word-break:break-all; }
+  .empty { color:var(--muted); font-size:13px; }
+  .note { color:var(--muted); font-size:12px; }
+</style>
+</head>
+<body>
+<h1>MC 桥（Numen）· 桥接面板</h1>
+<div class="sub">AstrBot × Minecraft · 状态查看 + 配置编辑</div>
+
+<div class="grid" id="cards"></div>
+
+<div class="panel" id="cfgPanel">
+  <h2>配置</h2>
+  <div class="two">
+    <div class="field"><label>mcp_server_name</label><input type="text" id="mcp_server_name" /><div class="hint">data/mcp_server.json 里 Numen 条目的名字</div></div>
+    <div class="field"><label>companion_name</label><input type="text" id="companion_name" /><div class="hint">要驱动的同伴名或 id</div></div>
+  </div>
+  <div class="field"><label>mcp_url（可留空，读 mcp_server.json）</label><input type="text" id="mcp_url" placeholder="http://192.168.x.x:8765/mcp" /></div>
+  <div class="field"><label>mcp_auth_token（留空不改；填 __CLEAR__ 清除）</label><input type="password" id="mcp_auth_token" autocomplete="off" placeholder="留空保持不变" /><div class="hint" id="tokenHint"></div></div>
+  <div class="two">
+    <div class="field"><label>owner_qq（主人 QQ，注入用的会话）</label><input type="text" id="owner_qq" /></div>
+    <div class="field"><label>bot_self_id（机器人 QQ）</label><input type="text" id="bot_self_id" /></div>
+  </div>
+  <div class="two">
+    <div class="field"><label>platform_id</label><input type="text" id="platform_id" /></div>
+    <div class="field"><label>owner_mc_name（主人 MC 名，必填）</label><input type="text" id="owner_mc_name" placeholder="不填则游戏里的话一律不认" /></div>
+  </div>
+  <div class="two">
+    <div class="field"><label>self_mc_name（我自己在 MC 里的名字）</label><input type="text" id="self_mc_name" /></div>
+    <div class="field"><label>public_flush_seconds（公屏旁观投递间隔，0=关）</label><input type="number" id="public_flush_seconds" min="0" max="3600" /></div>
+  </div>
+  <div class="two">
+    <div class="field"><label>poll_wait_seconds（长轮询等待 1–50）</label><input type="number" id="poll_wait_seconds" min="1" max="50" /></div>
+    <div class="field"><label>backoff_seconds（断线重连间隔 1–60）</label><input type="number" id="backoff_seconds" min="1" max="60" /></div>
+  </div>
+  <div class="check"><input type="checkbox" id="chat_listen_enabled" /><label for="chat_listen_enabled">启用公屏监听（PC 端脚本 POST 到本机端口）</label></div>
+  <div class="two">
+    <div class="field"><label>chat_listen_host</label><input type="text" id="chat_listen_host" /></div>
+    <div class="field"><label>chat_listen_port（1024–65535）</label><input type="number" id="chat_listen_port" min="1024" max="65535" /></div>
+  </div>
+  <div class="field"><label>max_buffer（公屏旁观缓冲行数 1–200）</label><input type="number" id="max_buffer" min="1" max="200" /></div>
+  <div class="bar">
+    <button class="primary" id="saveBtn">保存并应用</button>
+    <button id="reloadBtn">重新读取</button>
+    <span class="msg" id="cfgMsg"></span>
+  </div>
+  <div class="note">保存会写入插件配置；公屏监听改端口/开关会立刻重启；MCP 地址/令牌改动会自动重连。</div>
+</div>
+
+<div class="panel">
+  <h2>公屏缓冲（未递给我的旁观内容）</h2>
+  <div id="buffer" class="empty">—</div>
+</div>
+
+<div class="panel">
+  <h2>最近动态</h2>
+  <div id="notes" class="empty">—</div>
+</div>
+
+<script>
+const PLUGIN = "astrbot_plugin_mc_numen_bridge";
+const $ = (id) => document.getElementById(id);
+const bridge = () => window.AstrBotPluginPage || window.AstrBotPluginView || null;
+
+function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+
+/* 优先走 AstrBot 的页面桥（iframe 里同源 cookie 拿不到，直接用 fetch 会 Failed to fetch）；
+   没有桥时退回 /api/plug 原生接口。 */
+function withTimeout(promise, ms) {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => setTimeout(() => reject(new Error("bridge timeout")), ms)),
+  ]);
+}
+
+async function apiGet(route, params) {
+  const b = bridge();
+  if (b && typeof b.apiGet === "function") {
+    try {
+      const res = await withTimeout(b.apiGet("page/" + route, params), 4000);
+      return res && res.data !== undefined ? res.data : res;
+    } catch (e) { /* 没嵌在面板里时退回原生接口 */ }
+  }
+  const qs = params ? "?" + new URLSearchParams(params).toString() : "";
+  const r = await fetch(`/api/plug/${PLUGIN}/page/${route}${qs}`, { cache: "no-store", credentials: "same-origin" });
+  const j = await r.json();
+  if (j && j.status === "error") throw new Error(j.message || "请求失败");
+  return j && j.data !== undefined ? j.data : j;
+}
+
+async function apiPost(route, body) {
+  const b = bridge();
+  if (b && typeof b.apiPost === "function") {
+    try {
+      const res = await withTimeout(b.apiPost("page/" + route, body || {}), 8000);
+      return res && res.data !== undefined ? res.data : res;
+    } catch (e) { /* 同上 */ }
+  }
+  const r = await fetch(`/api/plug/${PLUGIN}/page/${route}`, {
+    method: "POST", cache: "no-store", credentials: "same-origin",
+    headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}),
+  });
+  const j = await r.json();
+  if (j && j.status === "error") throw new Error(j.message || "请求失败");
+  return j && j.data !== undefined ? j.data : j;
+}
+
+const STR_KEYS = ["mcp_server_name","companion_name","mcp_url","owner_qq","bot_self_id","platform_id","owner_mc_name","self_mc_name","chat_listen_host"];
+const INT_KEYS = ["public_flush_seconds","poll_wait_seconds","backoff_seconds","chat_listen_port","max_buffer"];
+
+function fillForm(c) {
+  for (const k of STR_KEYS) $(k).value = c[k] == null ? "" : c[k];
+  for (const k of INT_KEYS) $(k).value = c[k] == null ? 0 : c[k];
+  $("chat_listen_enabled").checked = !!c.chat_listen_enabled;
+  $("mcp_auth_token").value = "";
+  $("tokenHint").textContent = c.mcp_auth_token_set
+    ? "当前：已在配置里设置了令牌（留空保持不变）"
+    : (c.mcp_auth_token_from_file ? "当前：使用 mcp_server.json 里的令牌" : "当前：未设置令牌");
+}
+
+function card(k, v, dot) {
+  const d = dot ? `<span class="dot ${dot.cls}"></span>` : "";
+  return `<div class="card"><div class="k">${esc(k)}</div><div class="v">${d}${esc(v)}</div></div>`;
+}
+
+function renderStatus(s) {
+  $("cards").innerHTML = [
+    card("MCP 连接", s.connected ? "已连接" : "未连接", { cls: s.connected ? "ok" : "bad" }),
+    card("同伴", s.companion || "—"),
+    card("主人 MC 名", s.owner_mc_name || "未填（谁都不认）", { cls: s.owner_mc_name ? "ok" : "bad" }),
+    card("公屏监听", s.chat_listen_enabled ? `开 · ${s.chat_listen_host}:${s.chat_listen_port}` : "关", { cls: s.chat_listen_enabled ? "ok" : "bad" }),
+    card("缓冲", `${s.buffer_count} / ${s.max_buffer}`),
+    card("旁观投递", s.public_flush_seconds > 0 ? `每 ${s.public_flush_seconds}s` : "关（随主人说话带）"),
+    card("轮询等待", `${s.poll_wait_seconds}s`),
+    card("版本", s.version || "—"),
+  ].join("");
+}
+
+function renderNotes(notes) {
+  const n = (notes || []).slice().reverse();
+  $("notes").innerHTML = n.length
+    ? n.map((x) => `<div class="row"><span class="t">${esc(x.at)}</span><span class="k2">${esc(x.kind)}</span><span class="x">${esc(x.text)}</span></div>`).join("")
+    : '<div class="empty">还没有动态</div>';
+}
+
+async function refreshStatus() {
+  try {
+    const s = await apiGet("status");
+    renderStatus(s);
+    renderNotes(s.notes);
+    try {
+      const b = await apiGet("buffer");
+      const lines = (b && b.buffer) || [];
+      $("buffer").innerHTML = lines.length
+        ? lines.map((x) => `<div class="row"><span class="x">${esc(x)}</span></div>`).join("")
+        : '<div class="empty">（空）</div>';
+    } catch (e) {}
+  } catch (e) {
+    $("cards").innerHTML = `<div class="card"><div class="k">状态读取失败</div><div class="v">${esc(e && e.message ? e.message : e)}</div></div>`;
+  }
+}
+
+async function reloadConfig() {
+  try {
+    const res = await apiGet("config");
+    fillForm(res.config || res);
+  } catch (e) {
+    $("cfgMsg").textContent = "读取配置失败：" + (e && e.message ? e.message : e);
+    $("cfgMsg").className = "msg err";
+  }
+}
+
+async function saveConfig() {
+  const msg = $("cfgMsg");
+  const body = {};
+  for (const k of STR_KEYS) body[k] = $(k).value.trim();
+  for (const k of INT_KEYS) { const v = Number($(k).value); body[k] = Number.isFinite(v) ? Math.round(v) : 0; }
+  body.chat_listen_enabled = $("chat_listen_enabled").checked;
+  const token = $("mcp_auth_token").value.trim();
+  if (token) body.mcp_auth_token = token;
+  $("saveBtn").disabled = true;
+  msg.className = "msg"; msg.textContent = "保存中…";
+  try {
+    const res = await apiPost("config", body);
+    if (res && res.ok === false) throw new Error(res.error || "保存失败");
+    msg.className = "msg good";
+    msg.textContent = "已保存" + (res && res.notes && res.notes.length ? "：" + res.notes.join("；") : "");
+    if (res && res.config) fillForm(res.config);
+    if (res && res.status) renderStatus(res.status);
+    setTimeout(refreshStatus, 1500);
+  } catch (e) {
+    msg.className = "msg err";
+    msg.textContent = "保存失败：" + (e && e.message ? e.message : e);
+  } finally {
+    $("saveBtn").disabled = false;
+  }
+}
+
+$("saveBtn").addEventListener("click", saveConfig);
+$("reloadBtn").addEventListener("click", () => { reloadConfig(); refreshStatus(); });
+reloadConfig();
+refreshStatus();
+setInterval(refreshStatus, 5000);
+</script>
+</body>
+</html>

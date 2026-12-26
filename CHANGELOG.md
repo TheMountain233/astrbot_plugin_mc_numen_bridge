@@ -1,0 +1,69 @@
+# 更新日志
+
+## 0.2.9 — 2026-12-26
+
+- `metadata.yaml` 的 `repo` 填为 https://github.com/TheMountain233/astrbot_plugin_mc_numen_bridge；README 顶部补仓库链接。
+
+## 0.2.8 — 2026-12-26
+
+- 署名改为共同作者：`Hikari & TheMountain233（AI 生成）`（metadata.yaml 的 author、LICENSE 版权人、插件注册作者）。
+
+## 0.2.7 — 2026-12-26
+
+- 隐私修复：`_conf_schema.json` 里 `companion_name`、`owner_qq`、`bot_self_id`、`platform_id`、`self_mc_name` 的 default 原来带了维护者本人的值，现已全部清空；`main.py` 里的 DEFAULTS 同步清空并去掉写死的 `Hikari` 回退。
+- `owner_mc_name` 的提示更正为"留空则一条都不认"。
+- `companion_name` 未填时不再空着轮询 `get_events`，只记一条警告。
+- README 默认值表、示例地址同步脱敏。
+
+## 0.2.6 — 2026-12-26
+
+- 发布准备：补 `LICENSE`（MIT）、`.gitignore`（忽略 `__pycache__`、`*.bak`、`mcp_server.json`、`*_config.json` 等含密钥或本机配置的文件）、`requirements.txt`（无额外依赖说明）。
+- 清理 `metadata.yaml.bak`、`__pycache__`。
+
+## 0.2.5 — 2026-12-26
+
+- 插件包名从 `astrbot_plugin_mc_bridge` 改为 `astrbot_plugin_mc_numen_bridge`（目录名、metadata.yaml 的 `name`、面板接口前缀一并改；display_name 保持「MC星灵桥-Numen」）。
+- 配置文件迁移：`data/config/astrbot_plugin_mc_numen_bridge_config.json`（从旧名复制而来）。
+- README 同步新路径、新接口地址，并更正 `<query>` 留空时的行为说明（留空一律不认）。
+
+## 0.2.4 — 2026-12-26
+
+- 修复面板读不到数据（Failed to fetch）：面板改为通过 AstrBot 页面桥（`/api/plugin/page/bridge-sdk.js`）请求，不再直接 fetch；桥不可用时退回 `/api/plug/...`。
+- 面板从只读改为可编辑：可直接改全部配置项并「保存并应用」。
+- 新增接口：`GET/POST /api/plug/astrbot_plugin_mc_numen_bridge/page/config`；原 status/buffer 改到 `page/` 前缀下。
+- 保存时做校验（整数范围、字符串长度）；公屏端口/开关改动会立即重启监听；MCP 地址/令牌改动会自动重连；令牌不回显，留空表示不改，填 `__CLEAR__` 清除。
+
+## 0.2.3 — 2026-12-26
+
+- 新增 WebUI 面板（`pages/桥接面板/index.html`）：在 AstrBot 插件详情里即可打开，看 MCP 连接、公屏监听端口、缓冲、最近动态，5 秒自动刷新。
+- 新增面板 API：`GET /api/plug/astrbot_plugin_mc_numen_bridge/status`、`GET /api/plug/astrbot_plugin_mc_numen_bridge/buffer`（只读）。
+- 插件内部保留 30 条最近动态，供面板查看。
+
+## 0.2.2 — 2026-12-26
+
+- 安全收紧：`owner_mc_name` 留空时不再"谁说的都算主人"，改为一条 `<query>` 也不认（并记一条警告日志）。要用就先在配置里填上自己的 MC 名。
+
+## 0.2.1 — 2026-12-26
+
+- 修复：MCP `<query>` 之前不核对发言人，任何人直接对同伴说话都可能被当成主人。现在按 `from="player@… (名字)"` 核对 `owner_mc_name`，对不上的丢弃并记日志；自己说的（`self_mc_name`）也跳过。
+- `owner_mc_name` 留空时退化为不筛选（建议填上）。
+
+## 0.2.0 — 2026-12-26
+
+- 整理为可发布版本：补全 `metadata.yaml`、`_conf_schema.json`、`README.md`、`CHANGELOG.md`、`DISCLAIMER.md`。
+- 配置全部迁移到 AstrBot 插件配置（WebUI 可改），不再读取 `plugin_data/` 下手写的 `config.json`。
+  - 新增配置项：`mcp_server_name`、`mcp_url`、`mcp_auth_token`、`companion_name`、`owner_qq`、`bot_self_id`、`platform_id`、`poll_wait_seconds`、`backoff_seconds`、`chat_listen_host`、`owner_mc_name`、`self_mc_name`、`max_buffer`、`public_flush_seconds`。
+  - `data/mcp_server.json` 仍作为默认来源；填了 `mcp_url` / `mcp_auth_token` 时优先用配置项。
+- 公屏监听：
+  - 支持整行推送 `{"line": "..."}`，同时兼容旧的 `name`/`text` 格式。
+  - 会自动丢掉 `Hikari: ...` 形式里自己的发言（之前会把公屏上自己的话当系统消息捡回来）。
+  - 支持按 `public_flush_seconds` 周期性投递公屏旁观内容（0 关闭）。
+- 数据目录改为通过 `get_astrbot_data_path()` 读取，便于在不同环境下部署。
+- 附带 PC 端公屏脚本 `pc/mc-chat.ps1` 与两个双击启动器（bat / vbs）。
+- 标注 AI 生成声明与免责声明。
+
+## 0.1.0 — 2026-12-25
+
+- 初版：后台长轮询 Numen MCP `get_events`，把主人的话注入私聊消息管线，回复用 `say` 说回游戏。
+- 可选开放 8766 端口收 PC 端脚本 POST 的公屏行。
+- 带 `mc-` 前缀的消息可被「我会牢牢记住你」识别为 `minecraft` 来源。

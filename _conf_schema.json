@@ -1,0 +1,98 @@
+{
+  "mcp_server_name": {
+    "description": "MCP 服务器名",
+    "hint": "data/mcp_server.json 里 mcpServers 下给你的 Numen MCP 起的名字。默认 numen。",
+    "type": "string",
+    "default": "numen"
+  },
+  "mcp_url": {
+    "description": "MCP 地址（可选覆盖）",
+    "hint": "留空则从 data/mcp_server.json 的对应条目读取 url。想单独填就写 http://<电脑IP>:8765/mcp。",
+    "type": "string",
+    "default": ""
+  },
+  "mcp_auth_token": {
+    "description": "MCP 令牌（可选覆盖）",
+    "hint": "留空则用 mcp_server.json 里的 headers。填了会以 Authorization: Bearer 的头发送。注意这是敏感信息，别把填过的配置发出去。",
+    "type": "string",
+    "default": ""
+  },
+  "companion_name": {
+    "description": "同伴名",
+    "hint": "Numen 里要驱动的同伴名字或 id，按你自己游戏里的同伴填。",
+    "type": "string",
+    "default": ""
+  },
+  "owner_qq": {
+    "description": "主人的 QQ 号",
+    "hint": "游戏里的话会以这个账号的私聊身份注入对话管线，回复也回给他。",
+    "type": "string",
+    "default": ""
+  },
+  "bot_self_id": {
+    "description": "机器人账号",
+    "hint": "机器人的 QQ 号（OneBot self_id）。",
+    "type": "string",
+    "default": ""
+  },
+  "platform_id": {
+    "description": "平台实例 ID",
+    "hint": "AstrBot 里平台适配器的 id（比如 QQ 的 default）。用来找到发消息的平台。",
+    "type": "string",
+    "default": ""
+  },
+  "poll_wait_seconds": {
+    "description": "长轮询等待秒数",
+    "hint": "每轮 get_events 最多挂多久。有动静会立刻返回，只是没动静时的上限。建议 10～50。",
+    "type": "int",
+    "default": 20
+  },
+  "backoff_seconds": {
+    "description": "断线重连间隔（秒）",
+    "hint": "轮询出错后等多久再连。",
+    "type": "int",
+    "default": 5
+  },
+  "chat_listen_enabled": {
+    "description": "启用公屏监听",
+    "hint": "开一个 HTTP 端口收 PC 端脚本推来的公屏行；关掉就只听 Numen 递过来的话。",
+    "type": "bool",
+    "default": true
+  },
+  "chat_listen_host": {
+    "description": "公屏监听地址",
+    "hint": "一般填 0.0.0.0（局域网可访问），只想本机用就填 127.0.0.1。",
+    "type": "string",
+    "default": "0.0.0.0"
+  },
+  "chat_listen_port": {
+    "description": "公屏监听端口",
+    "hint": "PC 端脚本往 http://<这台机器IP>:这个端口/mc/chat POST。默认 8766。",
+    "type": "int",
+    "default": 8766
+  },
+  "owner_mc_name": {
+    "description": "主人在 MC 里的名字",
+    "hint": "主人在 MC 里的名字；公屏和 <query> 只认这个名字说的话，留空则一条都不认（必须填）。",
+    "type": "string",
+    "default": ""
+  },
+  "self_mc_name": {
+    "description": "我在 MC 里的名字",
+    "hint": "我在 MC 里的名字；这个名字说的话会被丢掉，免得自己捡自己的话。",
+    "type": "string",
+    "default": ""
+  },
+  "max_buffer": {
+    "description": "公屏缓冲行数",
+    "hint": "最多攒多少行别人的话；主人开口时一起带给我。",
+    "type": "int",
+    "default": 40
+  },
+  "public_flush_seconds": {
+    "description": "旁观公屏投递间隔（秒）",
+    "hint": "大于 0 时，每隔这么久把攒着的公屏旁观内容单独递一次；0 表示关闭，只在主人说话时附带。注意会多耗模型调用。",
+    "type": "int",
+    "default": 30
+  }
+}

@@ -1,0 +1,658 @@
+"""MC 桥（Numen）——把 Minecraft 里的对话接进 AstrBot 回复管线。
+
+两条路：
+1. MCP 长轮询：向 Numen 的 MCP 服务器反复调用 get_events，把游戏里主人
+   对同伴说的话（<query>）转成一条带 ``mc-`` 前缀的私聊消息，走正常回复
+   管线；回复由 on_decorating_result 截下，再用 Numen 的 say 说回游戏。
+2. 公屏监听：PC 端脚本把游戏日志里的 [CHAT] 行 POST 到本插件开的 HTTP
+   端口，用来收游戏公共频道的发言和非玩家消息。
+
+说明：本文件由 AI（DeepSeek）生成，并由使用者测试/调整；使用前请阅读
+README.md 与 DISCLAIMER.md。
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import time
+from collections import deque
+from pathlib import Path
+
+import aiohttp
+from aiohttp import web
+
+from astrbot.api import logger
+from astrbot.api.event import AstrMessageEvent, filter
+from astrbot.api.message_components import Plain
+from astrbot.api.platform import AstrBotMessage, MessageMember, MessageType
+from astrbot.api.star import Context, Star, register
+from astrbot.api.web import json_response, request
+from astrbot.core.utils.astrbot_path import get_astrbot_data_path
+
+PLUGIN_NAME = "astrbot_plugin_mc_numen_bridge"
+
+DEFAULTS = {
+    "mcp_server_name": "numen",
+    "mcp_url": "",
+    "mcp_auth_token": "",
+    "companion_name": "",
+    "owner_qq": "",
+    "bot_self_id": "",
+    "platform_id": "",
+    "poll_wait_seconds": 20,
+    "backoff_seconds": 5,
+    "chat_listen_enabled": True,
+    "chat_listen_host": "0.0.0.0",
+    "chat_listen_port": 8766,
+    "owner_mc_name": "",
+    "self_mc_name": "",
+    "max_buffer": 40,
+    "public_flush_seconds": 30,
+}
+
+_QUERY_TAG_RE = re.compile(r"<query([^>]*)>(.*?)</query>", re.S)
+_FROM_ATTR_RE = re.compile(r'from\s*=\s*"([^"]*)"')
+_SPEAKER_PAREN_RE = re.compile(r"\(([^()]*)\)\s*$")
+_CHAT_LINE_RE = re.compile(r"^<([^>]{1,32})>\s*(.*)$")
+
+# 面板可改的字段：键 → 允许范围（数字）或最大长度（字符串）
+_INT_FIELDS = {
+    "poll_wait_seconds": (1, 50),
+    "backoff_seconds": (1, 60),
+    "chat_listen_port": (1024, 65535),
+    "max_buffer": (1, 200),
+    "public_flush_seconds": (0, 3600),
+}
+_STR_FIELDS = {
+    "mcp_server_name": 64,
+    "mcp_url": 300,
+    "companion_name": 64,
+    "owner_qq": 32,
+    "bot_self_id": 32,
+    "platform_id": 64,
+    "chat_listen_host": 64,
+    "owner_mc_name": 40,
+    "self_mc_name": 40,
+}
+_BOOL_FIELDS = ("chat_listen_enabled",)
+_BARE_NAME_RE = re.compile(r"^([^:：\s]{1,32})[:：]\s*(.+)$")
+
+
+@register(
+    "mc_bridge",
+    "Hikari & TheMountain233（AI 生成）",
+    "MC 桥（Numen）：把 Minecraft 里的对话接进 AstrBot 回复管线",
+    "0.2.9",
+)
+class McBridge(Star):
+    def __init__(self, context: Context, config: dict | None = None):
+        super().__init__(context)
+        self._terminated = False
+        self._notes: deque[dict] = deque(maxlen=30)
+        self.config = config if isinstance(config, dict) else {}
+        self._task: asyncio.Task | None = None
+        self._flush_task: asyncio.Task | None = None
+        self._web_task: asyncio.Task | None = None
+        self._web_runner = None
+        self._http: aiohttp.ClientSession | None = None
+        self._session_id = ""
+        self._rid = 0
+        self._url = ""
+        self._headers: dict = {}
+        self._connected = False
+        self._public_buffer: deque[str] = deque(maxlen=max(1, self._int("max_buffer")))
+        self._buffer_since = 0.0
+        logger.info("[mc_numen_bridge] 已就位（版本 0.2.9，AI 生成）")
+
+    def _note(self, kind: str, text: str) -> None:
+        self._notes.append({
+            "at": time.strftime("%H:%M:%S"),
+            "kind": kind,
+            "text": str(text)[:200],
+        })
+
+    # ---- 面板 API（WebUI 插件页面用）--------------------------------------
+    def _status_payload(self) -> dict:
+        return {
+            "ok": True,
+            "version": "0.2.9",
+            "connected": bool(self._connected),
+            "mcp_url": self._url,
+            "companion": self._str("companion_name"),
+            "owner_mc_name": self._str("owner_mc_name"),
+            "self_mc_name": self._str("self_mc_name"),
+            "chat_listen_enabled": self._bool("chat_listen_enabled"),
+            "chat_listen_host": self._str("chat_listen_host"),
+            "chat_listen_port": self._int("chat_listen_port"),
+            "buffer_count": len(self._public_buffer),
+            "max_buffer": self._int("max_buffer"),
+            "public_flush_seconds": self._int("public_flush_seconds"),
+            "poll_wait_seconds": self._int("poll_wait_seconds"),
+            "notes": list(self._notes)[-30:],
+        }
+
+    async def api_status(self):
+        return json_response(self._status_payload())
+
+    async def api_buffer_dump(self):
+        return json_response({"ok": True, "buffer": list(self._public_buffer)})
+
+    def _config_payload(self) -> dict:
+        """面板用的当前配置（令牌只回是否已设，不回原文）。"""
+        cfg = {key: self._str(key) for key in _STR_FIELDS}
+        cfg["mcp_auth_token"] = ""
+        cfg["mcp_auth_token_set"] = bool(self._str("mcp_auth_token"))
+        cfg["mcp_auth_token_from_file"] = (not self._str("mcp_auth_token")) and bool(
+            (self._headers.get("Authorization") or self._headers.get("authorization"))
+        )
+        for key in _INT_FIELDS:
+            cfg[key] = self._int(key)
+        for key in _BOOL_FIELDS:
+            cfg[key] = self._bool(key)
+        return cfg
+
+    async def api_config_get(self):
+        return json_response({"ok": True, "config": self._config_payload(),
+                              "limits": {k: list(v) for k, v in _INT_FIELDS.items()}})
+
+    async def api_config_save(self):
+        """接收面板提交的配置：校验 → 写入插件配置并保存 → 热应用。"""
+        try:
+            payload = await request.json(default={})
+        except Exception:
+            payload = {}
+        if not isinstance(payload, dict):
+            return json_response({"ok": False, "error": "请求格式不对"}, status_code=400)
+
+        target = self.config if isinstance(self.config, dict) else None
+        if target is None:
+            return json_response({"ok": False, "error": "读不到插件配置对象"}, status_code=500)
+
+        changes: dict = {}
+        notes: list[str] = []
+        for key, limit in _STR_FIELDS.items():
+            if key not in payload:
+                continue
+            value = payload.get(key)
+            value = "" if value is None else str(value).strip()
+            if len(value) > limit:
+                return json_response({"ok": False, "error": f"{key} 太长了（最多 {limit} 字）"},
+                                     status_code=400)
+            changes[key] = value
+        token = payload.get("mcp_auth_token")
+        if isinstance(token, str) and token.strip():
+            token = token.strip()
+            if token == "__CLEAR__":
+                changes["mcp_auth_token"] = ""
+            else:
+                changes["mcp_auth_token"] = token[:500]
+        for key, (low, high) in _INT_FIELDS.items():
+            if key not in payload:
+                continue
+            raw = payload.get(key)
+            try:
+                value = int(float(raw))
+            except (TypeError, ValueError):
+                return json_response({"ok": False, "error": f"{key} 要是整数"}, status_code=400)
+            if value < low or value > high:
+                return json_response({"ok": False, "error": f"{key} 要在 {low}～{high} 之间"},
+                                     status_code=400)
+            changes[key] = value
+        for key in _BOOL_FIELDS:
+            if key not in payload:
+                continue
+            raw = payload.get(key)
+            if isinstance(raw, str):
+                changes[key] = raw.strip().lower() in ("1", "true", "yes", "on")
+            else:
+                changes[key] = bool(raw)
+
+        if not changes:
+            return json_response({"ok": False, "error": "没有要改的项"}, status_code=400)
+
+        if "owner_mc_name" in changes and not changes["owner_mc_name"]:
+            notes.append("owner_mc_name 为空，游戏里的 <query> 将全部不认")
+
+        before = {k: self._raw(k) for k in ("chat_listen_enabled", "chat_listen_host",
+                                            "chat_listen_port", "mcp_url",
+                                            "mcp_auth_token", "mcp_server_name")}
+        target.update(changes)
+        saved = True
+        saver = getattr(target, "save_config", None)
+        if callable(saver):
+            try:
+                await asyncio.to_thread(saver)
+            except Exception as exc:
+                saved = False
+                logger.warning("[mc_numen_bridge] 面板保存配置失败 error_type=%s error=%s",
+                               type(exc).__name__, str(exc)[:160])
+                return json_response({"ok": False, "error": "保存失败：" + str(exc)[:120]},
+                                     status_code=500)
+
+        listen_changed = any(before.get(k) != self._raw(k) for k in
+                             ("chat_listen_enabled", "chat_listen_host", "chat_listen_port"))
+        mcp_changed = any(before.get(k) != self._raw(k) for k in
+                          ("mcp_url", "mcp_auth_token", "mcp_server_name"))
+        if listen_changed:
+            await self._restart_web_listener()
+            notes.append("公屏监听已按新设置重启")
+        if mcp_changed:
+            self._connected = False
+            self._session_id = ""
+            self._load_server_config()
+            notes.append("MCP 设置已更新，正在重连")
+
+        if saved:
+            self._note("config", "面板保存：" + ", ".join(sorted(changes)))
+        return json_response({"ok": True, "saved": saved, "changed": sorted(changes),
+                              "notes": notes, "config": self._config_payload(),
+                              "status": self._status_payload()})
+
+    async def _restart_web_listener(self):
+        """按当前配置启停公屏监听（不牵连 MCP 轮询）。"""
+        task = self._web_task
+        self._web_task = None
+        if task:
+            task.cancel()
+            try:
+                await task
+            except (asyncio.CancelledError, Exception):
+                pass
+        if self._web_runner is not None:
+            try:
+                await self._web_runner.cleanup()
+            except Exception:
+                pass
+            self._web_runner = None
+        if self._bool("chat_listen_enabled"):
+            self._web_task = asyncio.create_task(self._start_web())
+        else:
+            logger.info("[mc_numen_bridge] 公屏监听已关闭")
+
+    # ---- 配置读取 ---------------------------------------------------------
+    def _raw(self, key: str):
+        value = self.config.get(key) if isinstance(self.config, dict) else None
+        if value in (None, ""):
+            return DEFAULTS[key]
+        return value
+
+    def _str(self, key: str) -> str:
+        value = self._raw(key)
+        if isinstance(value, bool):
+            return "true" if value else ""
+        return str(value).strip()
+
+    def _int(self, key: str) -> int:
+        try:
+            return int(float(self._raw(key)))
+        except (TypeError, ValueError):
+            return int(DEFAULTS[key])
+
+    def _bool(self, key: str) -> bool:
+        value = self._raw(key)
+        if isinstance(value, str):
+            return value.strip().lower() in ("1", "true", "yes", "on", "开", "启用")
+        return bool(value)
+
+    # ---- 生命周期 ---------------------------------------------------------
+    async def initialize(self):
+        self._load_server_config()
+        self._task = asyncio.create_task(self._poll_loop())
+        if self._bool("chat_listen_enabled"):
+            self._web_task = asyncio.create_task(self._start_web())
+            self._flush_task = asyncio.create_task(self._flush_loop())
+        try:
+            register = getattr(self.context, "register_web_api", None)
+            if callable(register):
+                register(f"/{PLUGIN_NAME}/page/status", self.api_status, ["GET"],
+                         "MC 桥运行状态（WebUI 面板）")
+                register(f"/{PLUGIN_NAME}/page/buffer", self.api_buffer_dump, ["GET"],
+                         "MC 桥公屏缓冲内容（WebUI 面板）")
+                register(f"/{PLUGIN_NAME}/page/config", self.api_config_get, ["GET"],
+                         "MC 桥读取配置（WebUI 面板）")
+                register(f"/{PLUGIN_NAME}/page/config", self.api_config_save, ["POST"],
+                         "MC 桥保存配置（WebUI 面板）")
+        except Exception as exc:
+            logger.warning("[mc_numen_bridge] 面板 API 注册失败 error=%s", type(exc).__name__)
+
+    async def terminate(self):
+        self._terminated = True
+        for task in (self._task, self._web_task, self._flush_task):
+            if task:
+                task.cancel()
+        for task in (self._task, self._web_task, self._flush_task):
+            if task:
+                try:
+                    await task
+                except (asyncio.CancelledError, Exception):
+                    pass
+        if self._web_runner is not None:
+            try:
+                await self._web_runner.cleanup()
+            except Exception:
+                pass
+        if self._http and not self._http.closed:
+            await self._http.close()
+        self._task = self._web_task = self._flush_task = None
+
+    def _load_server_config(self):
+        """优先用插件配置里的 mcp_url / mcp_auth_token，否则读 data/mcp_server.json。"""
+        url = self._str("mcp_url")
+        token = self._str("mcp_auth_token")
+        headers: dict = {}
+        if not url:
+            mcp_config = Path(get_astrbot_data_path()) / "mcp_server.json"
+            try:
+                cfg = json.loads(mcp_config.read_text(encoding="utf-8"))
+                srv = (cfg.get("mcpServers") or {}).get(self._str("mcp_server_name")) or {}
+                url = str(srv.get("url") or "").strip()
+                headers = dict(srv.get("headers") or {})
+            except Exception as exc:
+                logger.warning("[mc_numen_bridge] 读 mcp_server.json 失败 error=%s", exc)
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        self._url = url
+        self._headers = headers
+
+    # ---- 公屏监听（PC 端脚本 POST 过来）----------------------------------
+    async def _start_web(self):
+        try:
+            app = web.Application()
+            app.router.add_post("/mc/chat", self._handle_chat)
+            runner = web.AppRunner(app)
+            await runner.setup()
+            host = self._str("chat_listen_host") or "0.0.0.0"
+            port = self._int("chat_listen_port")
+            site = web.TCPSite(runner, host, port)
+            await site.start()
+            self._web_runner = runner
+            logger.info("[mc_numen_bridge] 公屏监听已启动 %s:%d", host, port)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning("[mc_numen_bridge] 公屏监听启动失败 error_type=%s error=%s",
+                           type(exc).__name__, str(exc)[:160])
+
+    async def _handle_chat(self, request):
+        """接收 PC 端脚本推来的一行公屏内容。
+
+        兼容两种格式：
+        - 新：{"line": "<玩家> 内容"} 或 {"line": "任意系统行"}
+        - 旧：{"name": "玩家", "text": "内容"}
+        主人说的话直接递进对话管线；别人的话和我自己的话分开处理。
+        """
+        try:
+            data = await request.json()
+        except Exception:
+            return web.json_response({"ok": False, "error": "bad json"}, status=400)
+        line = str(data.get("line") or "").strip()
+        name = str(data.get("name") or "").strip()[:32]
+        text = str(data.get("text") or "").strip()
+        if line:
+            match = _CHAT_LINE_RE.match(line)
+            if match:
+                name = match.group(1).strip()[:32]
+                text = match.group(2).strip()[:500]
+            else:
+                name = ""
+                text = line[:500]
+        self_name = self._str("self_mc_name").casefold()
+        owner = self._str("owner_mc_name").casefold()
+        if not name:
+            bare = _BARE_NAME_RE.match(text)
+            if bare:
+                candidate = bare.group(1).strip().casefold()
+                if candidate == self_name:
+                    return web.json_response({"ok": True, "ignored": "self"})
+                if owner and candidate == owner:
+                    name = bare.group(1).strip()[:32]
+                    text = bare.group(2).strip()[:500]
+        if not text:
+            return web.json_response({"ok": False, "error": "empty line"}, status=400)
+        if name and name.casefold() == self_name:
+            return web.json_response({"ok": True, "ignored": "self"})
+        shown = f"{name}: {text}" if name else f"〔系统〕{text}"
+        is_owner = bool(name and owner and name.casefold() == owner)
+        if not is_owner:
+            if not self._public_buffer:
+                self._buffer_since = time.time()
+            self._public_buffer.append(shown)
+            self._note("buffer", shown)
+            return web.json_response({"ok": True, "buffered": True})
+        prefix = ""
+        if self._public_buffer:
+            prefix = "【公屏】\n" + "\n".join(self._public_buffer) + "\n【你对我说】\n"
+            self._public_buffer.clear()
+            self._buffer_since = 0.0
+        self._note("query", text)
+        self._inject(prefix + text)
+        return web.json_response({"ok": True, "injected": True})
+
+    async def _flush_loop(self):
+        """隔一段时间把攒着的公屏旁观内容递过来；public_flush_seconds=0 时关闭。"""
+        while True:
+            try:
+                await asyncio.sleep(5)
+                wait = max(0, self._int("public_flush_seconds"))
+                if wait <= 0 or not self._public_buffer:
+                    continue
+                if time.time() - self._buffer_since < wait:
+                    continue
+                lines = "\n".join(self._public_buffer)
+                count = len(self._public_buffer)
+                self._public_buffer.clear()
+                self._buffer_since = 0.0
+                self._inject("【公屏·旁观】\n" + lines +
+                             "\n（以上是公屏看到的，不是直接对你说的。）")
+                self._note("flush", f"公屏旁观 {count} 行已递")
+                logger.info("[mc_numen_bridge] 公屏旁观已递进来 len=%d", len(lines))
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.warning("[mc_numen_bridge] 公屏旁观投递失败 error_type=%s", type(exc).__name__)
+
+    # ---- MCP over HTTP ----------------------------------------------------
+    def _base_headers(self) -> dict:
+        headers = {"Content-Type": "application/json",
+                   "Accept": "application/json, text/event-stream"}
+        headers.update(self._headers)
+        if self._session_id:
+            headers["Mcp-Session-Id"] = self._session_id
+        return headers
+
+    @staticmethod
+    def _parse_body(text: str) -> dict | None:
+        text = (text or "").strip()
+        if not text:
+            return None
+        try:
+            return json.loads(text)
+        except Exception:
+            pass
+        for line in text.splitlines():
+            if line.startswith("data:"):
+                chunk = line[5:].strip()
+                if chunk:
+                    try:
+                        return json.loads(chunk)
+                    except Exception:
+                        continue
+        return None
+
+    async def _rpc(self, method: str, params: dict | None = None, *,
+                   notify: bool = False, timeout: float = 30):
+        if not self._url:
+            return None
+        if self._http is None or self._http.closed:
+            self._http = aiohttp.ClientSession()
+        body = {"jsonrpc": "2.0", "method": method}
+        if params is not None:
+            body["params"] = params
+        if not notify:
+            self._rid += 1
+            body["id"] = self._rid
+        async with self._http.post(
+            self._url, json=body, headers=self._base_headers(),
+            timeout=aiohttp.ClientTimeout(total=timeout),
+        ) as resp:
+            sid = resp.headers.get("Mcp-Session-Id")
+            if sid:
+                self._session_id = sid
+            text = await resp.text()
+        payload = self._parse_body(text)
+        if payload is None:
+            return None
+        if payload.get("error"):
+            raise RuntimeError(str(payload["error"])[:200])
+        return payload.get("result")
+
+    async def _connect(self):
+        self._session_id = ""
+        self._load_server_config()
+        await self._rpc("initialize", {
+            "protocolVersion": "2025-03-26", "capabilities": {},
+            "clientInfo": {"name": "astrbot-mc-bridge", "version": "0.2.9"},
+        })
+        await self._rpc("notifications/initialized", None, notify=True)
+        self._connected = True
+        self._note("mcp", f"已连上 {self._url}")
+        logger.info("[mc_numen_bridge] 已连上 Numen MCP url=%s", self._url)
+
+    async def _tool(self, name: str, arguments: dict, *, timeout: float = 30) -> str:
+        result = await self._rpc("tools/call", {"name": name, "arguments": arguments},
+                                 timeout=timeout)
+        if not isinstance(result, dict):
+            return ""
+        parts = []
+        for item in result.get("content") or []:
+            if isinstance(item, dict) and item.get("type") == "text":
+                parts.append(str(item.get("text") or ""))
+        return "\n".join(parts)
+
+    @staticmethod
+    def _query_speaker(attrs: str) -> str:
+        """从 <query ... from="player@xxx (名字)"> 里取出说话人的 MC 名。"""
+        raw = _FROM_ATTR_RE.search(attrs or "")
+        if not raw:
+            return ""
+        value = raw.group(1).strip()
+        paren = _SPEAKER_PAREN_RE.search(value)
+        if paren:
+            return paren.group(1).strip()
+        return value
+
+    def _owner_queries(self, text: str) -> tuple[list[str], list[str]]:
+        """按发言人筛 <query>：返回 (主人的话, 被丢下的别的话)。"""
+        owner = self._str("owner_mc_name").casefold()
+        self_name = (self._str("self_mc_name") or "").casefold()
+        mine, others = [], []
+        if not owner:
+            # 没填 owner_mc_name 就谁都不认：宁可漏听，也不把别人的话当成主人
+            if not getattr(self, "_no_owner_warned", False):
+                self._no_owner_warned = True
+                logger.warning("[mc_numen_bridge] 未配置 owner_mc_name，游戏里的 <query> 一律忽略")
+            return mine, others
+        for match in _QUERY_TAG_RE.finditer(text or ""):
+            body = (match.group(2) or "").strip()
+            if not body:
+                continue
+            speaker = self._query_speaker(match.group(1)).casefold()
+            if speaker and speaker == self_name:
+                continue
+            if owner:
+                if speaker == owner:
+                    mine.append(body)
+                else:
+                    others.append(body)
+            else:
+                mine.append(body)
+        return mine, others
+
+    # ---- 长轮询 -----------------------------------------------------------
+    async def _poll_loop(self):
+        while True:
+            try:
+                if not self._connected:
+                    await self._connect()
+                companion = self._str("companion_name")
+                if not companion:
+                    if not getattr(self, "_no_companion_warned", False):
+                        self._no_companion_warned = True
+                        logger.warning("[mc_numen_bridge] 未配置 companion_name，暂不轮询游戏里的<query>")
+                    await asyncio.sleep(max(1, self._int("backoff_seconds")))
+                    continue
+                wait = max(0, self._int("poll_wait_seconds"))
+                text = await self._tool("get_events",
+                                        {"companion": companion, "wait_seconds": wait},
+                                        timeout=wait + 15)
+                said, others = self._owner_queries(text)
+                if others:
+                    logger.info("[mc_numen_bridge] 收到不是主人说的 query %d 条，已忽略", len(others))
+                if said:
+                    # 同一批里连着说的几句并成一条，免得互相打断
+                    self._inject("\n".join(said))
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                self._connected = False
+                self._session_id = ""
+                self._note("mcp", f"断线 {type(exc).__name__}")
+                backoff = max(1, self._int("backoff_seconds"))
+                logger.warning("[mc_numen_bridge] 轮询断了，%ss 后重连 error_type=%s error=%s",
+                               backoff, type(exc).__name__, str(exc)[:160])
+                await asyncio.sleep(backoff)
+
+    # ---- 注入对话管线 -----------------------------------------------------
+    def _inject(self, text: str):
+        if not text:
+            return
+        platform_id = self._str("platform_id")
+        platform = self.context.get_platform_inst(platform_id)
+        if platform is None:
+            logger.warning("[mc_numen_bridge] 找不到平台 %s，游戏里的话没接进来", platform_id)
+            return
+        owner_qq = self._str("owner_qq")
+        bot_id = self._str("bot_self_id")
+        if not owner_qq or not bot_id:
+            logger.warning("[mc_numen_bridge] 未配置 owner_qq / bot_self_id，游戏里的话没接进来")
+            return
+        msg = AstrBotMessage()
+        msg.type = MessageType.FRIEND_MESSAGE
+        msg.self_id = bot_id
+        msg.session_id = owner_qq
+        msg.message_id = f"mc-{int(time.time() * 1000)}"
+        msg.sender = MessageMember(user_id=owner_qq, nickname="")
+        msg.message = [Plain(text)]
+        msg.message_str = text
+        msg.raw_message = {"message_type": "private"}
+        msg.timestamp = int(time.time())
+        event = platform.create_event(msg)
+        event.set_extra("mc_bridge", True)
+        platform.commit_event(event)
+        self._note("inject", text[:80])
+        logger.info("[mc_numen_bridge] 游戏里的话进来了 message_id=%s len=%d",
+                    msg.message_id, len(text))
+
+    # ---- 回复说回游戏 -----------------------------------------------------
+    @filter.on_decorating_result(priority=-1000)
+    async def _forward_to_game(self, event: AstrMessageEvent):
+        if not event.get_extra("mc_bridge"):
+            return
+        result = event.get_result()
+        text = result.get_plain_text().strip() if result is not None else ""
+        # 游戏里来的话：回复只回游戏，不往 QQ 发。
+        # 光 stop_event 挡不住 respond 阶段，得把结果链清空。
+        if result is not None:
+            result.chain = []
+        event.set_extra("_mc_bridge_replied", True)
+        if not text:
+            return
+        try:
+            await self._tool("say", {"companion": self._str("companion_name"),
+                                     "text": text}, timeout=20)
+            self._note("say", text[:80])
+            logger.info("[mc_numen_bridge] 回复已说进游戏 len=%d", len(text))
+        except Exception as exc:
+            logger.warning("[mc_numen_bridge] 说进游戏失败 error_type=%s error=%s",
+                           type(exc).__name__, str(exc)[:160])

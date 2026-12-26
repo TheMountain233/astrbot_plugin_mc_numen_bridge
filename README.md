@@ -1,0 +1,170 @@
+# MC星灵桥-Numen
+
+仓库：https://github.com/TheMountain233/astrbot_plugin_mc_numen_bridge
+
+把 Minecraft 里的对话接进 AstrBot 回复管线。配合 [Numen（言出法随）](https://github.com/Dwinovo/minecraft-numen) 模组的 MCP 服务器使用：游戏里对同伴说的话会进入 AstrBot，走正常的回复流程；回复再由 Numen 的 `say` 说回游戏。
+
+此外还有一个可选的**公屏监听**：PC 端脚本读取 Minecraft 日志里的 `[CHAT]` 行，POST 给插件，用来收集公共频道的发言与非玩家消息（进服、退出、死亡、成就、服务器公告等）。
+
+> **AI 生成声明**：本插件代码、文档与脚本由 AI（DeepSeek）生成，并经使用者实际测试与调整。请阅读 [DISCLAIMER.md](DISCLAIMER.md) 后再使用、修改或分发。
+
+---
+
+## 许可证
+
+MIT，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.json` 里有令牌和本机设置，已在 `.gitignore` 里排除，不要提交。
+
+---
+
+## 功能
+
+- **MCP 长轮询**：后台持续向 Numen MCP 服务器调用 `get_events`，把游戏里主人对同伴说的话变成一条 AstrBot 私聊消息（`message_id` 以 `mc-` 开头）。
+- **回复原路返回**：经 `on_decorating_result` 截下回复文本，用 `say` 说回游戏，不往 QQ 发。
+- **公屏监听（可关）**：开一个 HTTP 端口，收 PC 端脚本推来的公屏行；别人的话和系统消息先攒在缓冲里，主人开口时一起带上；也可按间隔单独投递。
+- **记忆插件友好**：注入的消息带 `mc-` 前缀，「我会牢牢记住你」插件的来源标记会把它们归为 `minecraft`。
+
+## 依赖
+
+- AstrBot（在 4.30.5 环境下测试）
+- 一个可用的 MCP 客户端配置（见下）
+- Numen 模组在游戏里运行，MCP 服务器监听中（默认 `http://<电脑IP>:8765/mcp`）
+- 公屏监听需要：Windows + PowerShell（脚本已随插件放在 `pc/`）、Node.js 不需要
+
+## 安装
+
+1. 把本目录放进 `AstrBot/data/plugins/astrbot_plugin_mc_numen_bridge/`（或用 WebUI 上传 zip 安装）。
+2. 在 AstrBot WebUI 的 **插件管理** 里确认插件已加载。
+3. 在 WebUI 的 **插件配置**（或配置文件）中填写下面的配置项。
+4. 让 AstrBot 能连上 Numen 的 MCP 服务器（两种方式任选其一）：
+   - **插件配置**：填 `mcp_url` 和 `mcp_auth_token`；
+   - **mcp_server.json**：在 `AstrBot/data/mcp_server.json` 的 `mcpServers` 下加一个条目，名字是 `mcp_server_name`（默认 `numen`）：
+
+     ```json
+     {
+       "mcpServers": {
+         "numen": {
+           "url": "http://<电脑IP>:8765/mcp",
+           "headers": { "Authorization": "Bearer <令牌>" },
+           "transport": "streamable_http",
+           "active": true
+         }
+       }
+     }
+     ```
+
+   > 令牌在游戏里由主人执行 `/numen token create brain` 获得，只打印一次。
+   > 如果 AstrBot 跑在另一台机器上，`127.0.0.1` 是连不到电脑的，要填电脑的局域网 IP，并确认 Numen 的 MCP 监听地址允许外部访问。
+
+## WebUI 面板
+
+插件自带一个状态 + 配置页面：在 AstrBot 的 **插件管理 → MC 桥（Numen）** 详情里点「桥接面板」即可打开（文件是 `pages/桥接面板/index.html`，AstrBot 会自动发现；包名 `astrbot_plugin_mc_numen_bridge`）。
+
+- **状态**：MCP 是否连上、同伴名、主人 MC 名是否已填、公屏监听端口、缓冲条数、旁观投递间隔、轮询等待、最近 30 条动态，每 5 秒自动刷新。
+- **配置**：页面上可以直接改全部配置项并「保存并应用」（写入插件配置；公屏端口/开关改动立刻重启监听；MCP 地址/令牌改动自动重连；令牌不回显，留空不改，填 `__CLEAR__` 清除）。
+
+页面通过 AstrBot 的页面桥（`/api/plugin/page/bridge-sdk.js`）访问接口，嵌在面板里拿不到 cookie 也能用；直接打开时退回 `/api/plug` 路由：
+
+- `GET  /api/plug/astrbot_plugin_mc_numen_bridge/page/status`
+- `GET  /api/plug/astrbot_plugin_mc_numen_bridge/page/buffer`
+- `GET  /api/plug/astrbot_plugin_mc_numen_bridge/page/config`
+- `POST /api/plug/astrbot_plugin_mc_numen_bridge/page/config`
+
+字段含义与 `_conf_schema.json` 一致。
+
+## 配置项
+
+全部在插件配置（`_conf_schema.json`）里，WebUI 可直接修改：
+
+| 键 | 类型 | 默认 | 说明 |
+|---|---|---|---|
+| `mcp_server_name` | string | `numen` | `mcp_server.json` 里 Numen 条目的名字 |
+| `mcp_url` | string | 空 | 可选，直接覆盖 MCP 地址 |
+| `mcp_auth_token` | string | 空 | 可选，直接覆盖令牌（敏感信息） |
+| `companion_name` | string | 空（必填） | 要驱动的 Numen 同伴名或 id |
+| `owner_qq` | string | 空 | 主人的 QQ 号；游戏里的话以这个账号的私聊身份注入 |
+| `bot_self_id` | string | 空 | 机器人的 QQ 号（OneBot self_id） |
+| `platform_id` | string | 空（必填） | AstrBot 平台适配器 id |
+| `poll_wait_seconds` | int | `20` | 每轮 `get_events` 最多等多久；有动静立刻返回 |
+| `backoff_seconds` | int | `5` | 轮询断了之后的重连间隔 |
+| `chat_listen_enabled` | bool | `true` | 是否开公屏监听端口 |
+| `chat_listen_host` | string | `0.0.0.0` | 监听地址，只本机用可填 `127.0.0.1` |
+| `chat_listen_port` | int | `8766` | 监听端口 |
+| `owner_mc_name` | string | 空（必填） | **必填**。主人在 MC 里的名字；公屏和 `<query>` 都只认这个名字说的话，留空则游戏里的话全部不进 |
+| `self_mc_name` | string | 空 | 我在 MC 里的名字；自己说的话会被丢掉 |
+| `max_buffer` | int | `40` | 公屏旁观缓冲最多存多少行 |
+| `public_flush_seconds` | int | `30` | 大于 0 时每隔这么久把旁观内容单独投递一次；`0` 关闭，只在主人说话时附带 |
+
+> 提示：`public_flush_seconds > 0` 会周期性触发模型调用，注意花费。
+
+## 公屏监听脚本
+
+`pc/` 目录里有三个文件：
+
+- `mc-chat.ps1`：主脚本，持续 `Get-Content -Wait` 跟踪 `logs\latest.log`，把含 `[CHAT]` 的行 POST 到 `http://<AstrBot 所在机器 IP>:端口/mc/chat`。
+- `双击启动.bat`：双击即用，会留一个小黑窗显示状态；关窗即停止。
+- `双击启动-隐藏.vbs`：双击后完全无窗口（出错也看不到，建议先用 `.bat` 确认能跑）。
+
+### 使用步骤
+
+1. 改 `mc-chat.ps1` 里的 `$Url`，把 IP 换成 AstrBot 所在机器的局域网地址、端口换成 `chat_listen_port`。
+2. 把 `pc/` 里的三个文件复制到 Minecraft 版本的根目录，也就是 `logs\latest.log` 的上一层（例如 `...\versions\1.20.1-Forge_47.4.16\`）。
+3. 双击 `双击启动.bat`（或 `双击启动-隐藏.vbs`）。启动后玩 MC 即可。
+
+### 脚本不会做的事
+
+- 不写任何文件、不存聊天记录；只是读游戏自己写的日志并发出去。
+- 不修改游戏；不依赖模组，也不依赖 Numen。
+
+### POST 格式
+
+脚本发 `{"line": "<玩家> 内容"}` 或 `{"line": "任意系统行"}`。插件也兼容老格式 `{"name": "...", "text": "..."}`。
+
+处理规则：
+
+- `<你> 内容`（`owner_mc_name` 匹配）：直接注入，附带缓冲里攒下的公屏内容。
+- 其他人的话、系统行：进缓冲，标记为 `〔系统〕`。
+- 我自己的话（`self_mc_name`，含 `<你的名字> 内容` 和 `你的名字: 内容` 两种写法）：丢弃。
+
+## 与陪伴插件联动（可选）
+
+如果同时使用「我会永远陪着你」（private_companion），游戏里来的消息默认会经过私聊防抖和 Laya 判读，多等几秒。可以在该插件里给带 `mc_bridge` 标记的事件加旁路：
+
+- `astrbot_host/turn_intent_router.py` 的 `prepare_turn_intent_bundle()`：检测到 `event.get_extra("mc_bridge")` 直接返回 `None`；
+- `astrbot_host/private_debounce.py` 的 `should_bypass_for_active_runner()`：带 `mc_bridge` 标记直接返回 `True`；
+- `astrbot_host/private_reply_decision.py` 的 `assess()`：带 `mc_bridge` 标记直接返回 `reply`。
+
+**这一步是可选的，且会修改另一个插件，升级后会被覆盖。** 不改也能用，只是回复慢几秒。相关改动已在 `private_companion` 里加了 `MC-BRIDGE-BYPASS` 注释方便查找。
+
+## 工作原理
+
+```
+游戏里你说话
+   │
+   ├─ Numen MCP get_events  ──►  <query>…</query>  ──►  长轮询取出
+   │                                                    │
+   └─ MC 日志 [CHAT]  ──►  PC 脚本 POST /mc/chat  ──►    │
+                                                        ▼
+                                    构建私聊消息（message_id = mc-…）
+                                    注入 AstrBot 回复管线
+                                                        │
+                                                        ▼
+                                    on_decorating_result 截下回复文本
+                                                        │
+                                                        ▼
+                                    Numen MCP say → 说回游戏
+```
+
+## 已知限制
+
+- `<query>` 只用 `owner_mc_name` 核对发言人（`from="player@… (名字)"`），对不上的直接丢掉并记日志；`owner_mc_name` 留空时一条也不认（宁可漏听），必须先填上。
+- 提到的“公屏旁观”会周期性触发模型调用，长时间挂机会持续消耗额度。
+- 注入消息的 `session_id` 固定按 `owner_qq` 构造，只适配 OneBot（aiocqhttp）类的私聊会话。
+- 公屏脚本依赖 `latest.log` 的 `[CHAT]` 格式，模组日志格式不同或用了其他启动器时需自行调整路径与正则。
+
+## 更新日志
+
+见 [CHANGELOG.md](CHANGELOG.md)。
+
+## 免责声明
+
+见 [DISCLAIMER.md](DISCLAIMER.md)。
