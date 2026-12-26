@@ -62,6 +62,7 @@ _QUERY_TAG_RE = re.compile(r"<query([^>]*)>(.*?)</query>", re.S)
 _FROM_ATTR_RE = re.compile(r'from\s*=\s*"([^"]*)"')
 _SPEAKER_PAREN_RE = re.compile(r"\(([^()]*)\)\s*$")
 _CHAT_LINE_RE = re.compile(r"^<([^>]{1,32})>\s*(.*)$")
+_SAY_LINE_RE = re.compile(r"^\[([^\]]{1,32})\]\s*(.+)$")
 
 # 面板可改的字段：键 → 允许范围（数字）或最大长度（字符串）
 _INT_FIELDS = {
@@ -91,7 +92,7 @@ _BARE_NAME_RE = re.compile(r"^([^:：\s]{1,32})[:：]\s*(.+)$")
     "mc_bridge",
     "Hikari & TheMountain233（AI 生成）",
     "MC 桥（Numen）：把 Minecraft 里的对话接进 AstrBot 回复管线",
-    "0.3.1",
+    "0.3.2",
 )
 class McBridge(Star):
     def __init__(self, context: Context, config: dict | None = None):
@@ -113,7 +114,7 @@ class McBridge(Star):
         self._buffer_since = 0.0
         self._numen_tools: list[str] = []
         self._tools_registered = False
-        logger.info("[mc_numen_bridge] 已就位（版本 0.3.1，AI 生成）")
+        logger.info("[mc_numen_bridge] 已就位（版本 0.3.2，AI 生成）")
 
     def _note(self, kind: str, text: str) -> None:
         self._notes.append({
@@ -126,7 +127,7 @@ class McBridge(Star):
     def _status_payload(self) -> dict:
         return {
             "ok": True,
-            "version": "0.3.1",
+            "version": "0.3.2",
             "connected": bool(self._connected),
             "mcp_url": self._url,
             "companion": self._str("companion_name"),
@@ -417,8 +418,13 @@ class McBridge(Star):
                 name = match.group(1).strip()[:32]
                 text = match.group(2).strip()[:500]
             else:
-                name = ""
-                text = line[:500]
+                say = _SAY_LINE_RE.match(line)
+                if say:
+                    name = say.group(1).strip()[:32]
+                    text = say.group(2).strip()[:500]
+                else:
+                    name = ""
+                    text = line[:500]
         self_name = self._str("self_mc_name").casefold()
         owner = self._str("owner_mc_name").casefold()
         if not name:
@@ -621,7 +627,7 @@ class McBridge(Star):
         self._load_server_config()
         await self._rpc("initialize", {
             "protocolVersion": "2025-03-26", "capabilities": {},
-            "clientInfo": {"name": "astrbot-mc-bridge", "version": "0.3.1"},
+            "clientInfo": {"name": "astrbot-mc-bridge", "version": "0.3.2"},
         })
         await self._rpc("notifications/initialized", None, notify=True)
         self._connected = True
