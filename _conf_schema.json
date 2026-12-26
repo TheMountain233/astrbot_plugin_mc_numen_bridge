@@ -110,14 +110,14 @@
     "hint": "command：用 Minecraft /say 发到服务器公屏，所有玩家可见；需要 OP 权限，Numen 的 command 权限是 ask 时会先问主人一次，可调成 allow。失败会自动回退到 say。tool：走 Numen 自带 say，只有主人能看到，带气泡和语音。"
   },
   "friend_bridge_enabled": {
-    "description": "启用 QQ 好友互通",
-    "hint": "打开后按下面的对照表：公屏里对照表内的 MC 玩家说话会私聊转给对应 QQ；那些 QQ 发来的私聊会用 /say 说进游戏。默认关。",
+    "description": "启用 QQ 好友私聊接入",
+    "hint": "打开后按下面的对照表：对照表里的 QQ 发来私聊，会以本人身份接入对话，只在 QQ 里回。不会把内容发到 MC 公屏，也不会把公屏里该玩家的发言转回 QQ。默认关。",
     "type": "bool",
     "default": false
   },
   "friend_bindings": {
     "description": "好友对照表（QQ = MC 名）",
-    "hint": "一行一条，写成「QQ号 = MC 名」；也可以在桥接面板里逐条填。默认空，不含任何个人信息。",
+    "hint": "一行一条，写成「QQ号 = MC 名」；也可以在桥接面板里逐条填。最多 20 条，默认空，不含任何个人信息。",
     "type": "string",
     "default": ""
   }

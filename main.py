@@ -116,7 +116,7 @@ class McBridge(Star):
         self._buffer_since = 0.0
         self._numen_tools: list[str] = []
         self._tools_registered = False
-        # 好友互通：最近从 QQ 说进游戏 / 从游戏说进 QQ 的文本，用来挡回声
+        # 好友私聊接入：最近发出去 / 收到的文本，用来挡回声
         self._echo: deque[dict] = deque(maxlen=40)
         logger.info("[mc_numen_bridge] 已就位（版本 0.4.3，AI 生成）")
 
@@ -325,7 +325,7 @@ class McBridge(Star):
             return value.strip().lower() in ("1", "true", "yes", "on", "开", "启用")
         return bool(value)
 
-    # ---- 好友互通对照表 ---------------------------------------------------
+    # ---- 好友私聊对照表 ---------------------------------------------------
     # 一项一条 {"qq": "QQ 号", "mc_name": "MC 名"}；配置里也可写成 "QQ号 = MC 名" 的文本
     @staticmethod
     def _parse_bindings(raw) -> list[dict]:
@@ -824,7 +824,7 @@ class McBridge(Star):
         """把一句话当成私聊塞回对话管线。
 
         默认是主人本人；给 sender_id/sender_name 时按那位好友的身份进来
-        （QQ 好友互通转进公屏后用它，免得把好友的话算到主人头上）。
+        （QQ 好友私聊接入时用它，免得把好友的话算到主人头上）。
         """
         if not text:
             return
@@ -856,7 +856,7 @@ class McBridge(Star):
         logger.info("[mc_numen_bridge] 游戏里的话进来了 message_id=%s len=%d",
                     msg.message_id, len(text))
 
-    # ---- 好友互通：MC 公屏 <-> QQ 私聊 -------------------------------------
+    # ---- 好友私聊接入（单向：只在 QQ 里当对话） -----------------------------
     async def _send_qq_private(self, qq: str, text: str) -> bool:
         platform_id = self._str("platform_id")
         platform = self.context.get_platform_inst(platform_id)
@@ -886,7 +886,10 @@ class McBridge(Star):
 
     @filter.event_message_type(filter.EventMessageType.PRIVATE_MESSAGE, priority=-100)
     async def _friend_qq_to_mc(self, event: AstrMessageEvent):
-        """对照表里的 QQ 好友发私聊：转成一句公屏话，不再走回复。"""
+        """对照表里的 QQ 好友发私聊：只记一笔，交给正常对话管线在 QQ 里回。
+
+        不念到 MC 公屏，也不再额外注入一遍（否则同一句话会被处理两次）。
+        """
         if not self._bool("friend_bridge_enabled"):
             return
         if event.get_extra("mc_bridge"):
@@ -901,12 +904,8 @@ class McBridge(Star):
         if not target:
             return
         text = " ".join((event.message_str or "").split()).strip()[:240]
-        if not text:
-            return
-        # 不把他 QQ 发来的话念到公屏；只当一句 QQ 私聊递进对话，
-        # 我就在 QQ 里回他（回复走正常平台回复）。
-        self._note("friend", f"QQ {qq} -> 对话: {text[:60]}")
-        self._inject(text, sender_id=qq, sender_name=target["mc_name"])
+        if text:
+            self._note("friend", f"QQ {qq} -> 对话: {text[:60]}")
 
     # ---- 回复说回游戏 -----------------------------------------------------
     @filter.on_decorating_result(priority=-1000)

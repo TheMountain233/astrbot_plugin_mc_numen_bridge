@@ -19,8 +19,9 @@ MIT，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.json` 里有令牌�
 ## 功能
 
 - **MCP 长轮询**：后台持续向 Numen MCP 服务器调用 `get_events`，把游戏里主人对同伴说的话变成一条 AstrBot 私聊消息（`message_id` 以 `mc-` 开头）。
-- **回复原路返回**：经 `on_decorating_result` 截下回复文本，用 `say` 说回游戏，不往 QQ 发。
-- **公屏监听（可关）**：开一个 HTTP 端口，收 PC 端脚本推来的公屏行；别人的话和系统消息先攒在缓冲里，主人开口时一起带上；也可按间隔单独投递。
+- **回复原路返回**：经 `on_decorating_result` 截下回复文本，默认用 `/say` 说回游戏公屏（`say_mode=command`，失败自动回退 Numen `say`），不往 QQ 发。
+- **公屏监听（可关）**：开一个 HTTP 端口，收 PC 端脚本推来的公屏行；别人的话和系统消息先攒在缓冲里，主人开口时一起带上；也可按间隔单独投递。自己 `/say` 出去的行按 `[名字] 内容` 识别并丢弃，不会自己捡回来。
+- **QQ 好友私聊接入（可关，单向）**：`friend_bridge_enabled` 打开后，`friend_bindings` 对照表里的 QQ 发来私聊，会以该 QQ 本人的身份当作对话接入，我在 QQ 里正常回；不会把内容自动 `/say` 到 MC 公屏，也不会把公屏里那位玩家的发言转回 QQ。
 - **记忆插件友好**：注入的消息带 `mc-` 前缀，「我会牢牢记住你」插件的来源标记会把它们归为 `minecraft`。
 
 ## 依赖
@@ -102,7 +103,7 @@ MIT，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.json` 里有令牌�
 | `chat_listen_enabled` | bool | `true` | 是否开公屏监听端口 |
 | `chat_listen_host` | string | `0.0.0.0` | 监听地址，只本机用可填 `127.0.0.1` |
 | `chat_listen_port` | int | `8766` | 监听端口 |
-| `friend_bridge_enabled` | bool | `false` | 打开后启用 QQ 好友互通：公屏里对照表内的 MC 玩家说话会私聊转给对应 QQ；那些 QQ 发来的私聊会用 `/say` 说进游戏 |
+| `friend_bridge_enabled` | bool | `false` | 打开后启用 QQ 好友私聊接入：对照表里的 QQ 发来私聊会以本人身份进对话，只在 QQ 里回，不自动转公屏 |
 | `friend_bindings` | string | 空 | 好友对照表，一行一条 `QQ号 = MC 名`，最多 20 条。对照表按个人填，仓库里默认留空 |
 | `say_mode` | string | `command` | 回复怎么说进游戏：`command` 用 `/say` 发真公屏（所有人可见，需要 OP；Numen command 权限为 ask 时会先问主人），失败自动回退 `tool`（Numen say，仅主人可见） |
 | `owner_mc_name` | string | 空（必填） | **必填**。主人在 MC 里的名字；公屏和 `<query>` 都只认这个名字说的话，留空则游戏里的话全部不进 |

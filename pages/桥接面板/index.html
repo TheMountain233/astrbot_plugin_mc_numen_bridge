@@ -83,8 +83,8 @@
   <div class="two">
     <div class="field"><label>say_mode（回复怎么说进游戏）</label><select id="say_mode" style="width:100%;padding:8px 10px;font:inherit;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg)"><option value="command">command · /say 真公屏（所有人可见）</option><option value="tool">tool · Numen say（仅主人可见）</option></select><div class="hint">command 需要 OP 权限，Numen 的 command 权限为 ask 时会先问一次；失败自动回退 say。</div></div>
   </div>
-  <div class="check"><input type="checkbox" id="friend_bridge_enabled" /><label for="friend_bridge_enabled">启用 QQ 好友互通（公屏里对照表内的玩家 ⇄ 对应 QQ 私聊）</label></div>
-  <div class="field"><label>friend_bindings（好友对照表：一行一条，QQ号 = MC 名）</label><textarea id="friend_bindings" placeholder="123456789 = Steve"></textarea><div class="hint">对照表里的 MC 玩家在公屏说的话会私聊发给对应 QQ；那个 QQ 私聊发来的话会用 /say 说进游戏。最多 20 条，默认留空。</div></div>
+  <div class="check"><input type="checkbox" id="friend_bridge_enabled" /><label for="friend_bridge_enabled">启用 QQ 好友私聊接入（对照表里的 QQ 发来私聊，只在 QQ 里当对话回）</label></div>
+  <div class="field"><label>friend_bindings（好友对照表：一行一条，QQ号 = MC 名）</label><textarea id="friend_bindings" placeholder="123456789 = Steve"></textarea><div class="hint">对照表里的 QQ 发来私聊会以本人身份接入对话，只在 QQ 里回，不自动发到 MC 公屏；公屏里该玩家的发言也不会转回 QQ。一行一条，最多 20 条，默认留空。</div></div>
   <div class="bar">
     <button class="primary" id="saveBtn">保存并应用</button>
     <button id="reloadBtn">重新读取</button>
