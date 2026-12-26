@@ -71,6 +71,19 @@ MIT，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.json` 里有令牌�
 
 字段含义与 `_conf_schema.json` 一致。
 
+
+## LLM 工具（Numen MCP）
+
+插件会把 Numen MCP 的工具逐个注册成 AstrBot 的 LLM 工具（`numen_` 前缀），这样在 QQ / 网页对话里也能直接让游戏里的角色动起来：
+
+- `numen_lua`：跑一段 Lua 5.2 程序，调用 Minecraft 的 API 做任何事（走、挖、放、战斗、用背包……）
+- `numen_look`：看世界（返回文字 + 一张截图，截图存 `data/temp/numen_look_*.png`）
+- `numen_skill` / `numen_apisearch`：查技能和 API 文档
+- `numen_memory` / `numen_todowrite` / `numen_sendmessage` / `numen_readmessages` / `numen_listcontacts` / `numen_guide`
+- `numen_list_companions` / `numen_create_companion` / `numen_delete_companion`（后两个会召唤/永久删除同伴，谨慎使用）
+
+`companion` 参数由插件自动填当前配置的同伴名，不用手传；`get_events` / `say` 这两个插件自己用，不重复注册。
+
 ## 配置项
 
 全部在插件配置（`_conf_schema.json`）里，WebUI 可直接修改：

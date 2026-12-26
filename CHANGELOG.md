@@ -1,5 +1,12 @@
 # 更新日志
 
+## 0.3.0 — 2026-12-26
+
+- 把 Numen MCP 的工具（Lua、Look、Skill、ApiSearch、Memory、TodoWrite 等）注册成 AstrBot LLM 工具，名字带 `numen_` 前缀；`companion` 参数自动填当前同伴，不用手传。
+- 插件自用的 `get_events` / `say` 不重复注册。
+- Look 等返回的图片会存到 `data/temp/numen_*` 并回路径。
+- 断线重连后会重新注册工具；插件卸载时撤掉这些工具。
+
 ## 0.2.9 — 2026-12-26
 
 - `metadata.yaml` 的 `repo` 填为 https://github.com/TheMountain233/astrbot_plugin_mc_numen_bridge；README 顶部补仓库链接。

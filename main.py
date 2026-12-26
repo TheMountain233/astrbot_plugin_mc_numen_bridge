@@ -13,6 +13,8 @@ README.md 与 DISCLAIMER.md。
 from __future__ import annotations
 
 import asyncio
+import base64
+import copy
 import json
 import re
 import time
@@ -27,10 +29,14 @@ from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.message_components import Plain
 from astrbot.api.platform import AstrBotMessage, MessageMember, MessageType
 from astrbot.api.star import Context, Star, register
+from astrbot.core.agent.tool import FunctionTool
 from astrbot.api.web import json_response, request
 from astrbot.core.utils.astrbot_path import get_astrbot_data_path
 
 PLUGIN_NAME = "astrbot_plugin_mc_numen_bridge"
+
+# Numen 的这些工具由插件自己用，不再注册成 LLM 工具
+_NUMEN_TOOL_SKIP = ("get_events", "say")
 
 DEFAULTS = {
     "mcp_server_name": "numen",
@@ -83,7 +89,7 @@ _BARE_NAME_RE = re.compile(r"^([^:：\s]{1,32})[:：]\s*(.+)$")
     "mc_bridge",
     "Hikari & TheMountain233（AI 生成）",
     "MC 桥（Numen）：把 Minecraft 里的对话接进 AstrBot 回复管线",
-    "0.2.9",
+    "0.3.0",
 )
 class McBridge(Star):
     def __init__(self, context: Context, config: dict | None = None):
@@ -103,7 +109,9 @@ class McBridge(Star):
         self._connected = False
         self._public_buffer: deque[str] = deque(maxlen=max(1, self._int("max_buffer")))
         self._buffer_since = 0.0
-        logger.info("[mc_numen_bridge] 已就位（版本 0.2.9，AI 生成）")
+        self._numen_tools: list[str] = []
+        self._tools_registered = False
+        logger.info("[mc_numen_bridge] 已就位（版本 0.3.0，AI 生成）")
 
     def _note(self, kind: str, text: str) -> None:
         self._notes.append({
@@ -116,7 +124,7 @@ class McBridge(Star):
     def _status_payload(self) -> dict:
         return {
             "ok": True,
-            "version": "0.2.9",
+            "version": "0.3.0",
             "connected": bool(self._connected),
             "mcp_url": self._url,
             "companion": self._str("companion_name"),
@@ -335,6 +343,15 @@ class McBridge(Star):
         if self._http and not self._http.closed:
             await self._http.close()
         self._task = self._web_task = self._flush_task = None
+        if self._numen_tools:
+            try:
+                mgr = getattr(getattr(self.context, "provider_manager", None), "llm_tools", None)
+                for name in self._numen_tools:
+                    mgr.remove_func(name)
+                self._numen_tools = []
+                self._tools_registered = False
+            except Exception:
+                pass
 
     def _load_server_config(self):
         """优先用插件配置里的 mcp_url / mcp_auth_token，否则读 data/mcp_server.json。"""
@@ -507,12 +524,99 @@ class McBridge(Star):
             raise RuntimeError(str(payload["error"])[:200])
         return payload.get("result")
 
+    async def _call_numen_tool(self, name: str, arguments: dict, *, timeout: float = 90) -> str:
+        """调用 Numen 的一个工具，把 text 拼起来；图片落到临时目录回路径。"""
+        try:
+            result = await self._rpc("tools/call", {"name": name, "arguments": arguments},
+                                     timeout=timeout)
+        except Exception as exc:
+            self._connected = False
+            return f"[numen] 调用 {name} 失败：{type(exc).__name__}: {str(exc)[:160]}"
+        if not isinstance(result, dict):
+            return "（无返回内容）"
+        parts: list[str] = []
+        for item in result.get("content") or []:
+            if not isinstance(item, dict):
+                continue
+            kind = item.get("type")
+            if kind == "text":
+                parts.append(str(item.get("text") or ""))
+            elif kind == "image":
+                data = item.get("data") or ""
+                mime = str(item.get("mimeType") or "image/png")
+                ext = "jpg" if "jpeg" in mime else "png"
+                try:
+                    raw = base64.b64decode(data)
+                    out_dir = Path(get_astrbot_data_path()) / "temp"
+                    out_dir.mkdir(parents=True, exist_ok=True)
+                    path = out_dir / f"numen_{name}_{int(time.time() * 1000)}.{ext}"
+                    path.write_bytes(raw)
+                    parts.append(f"[图像已存至 {path}]")
+                except Exception as exc:
+                    parts.append(f"[图像解码失败 {type(exc).__name__}]")
+            elif kind == "resource":
+                res = item.get("resource") or {}
+                parts.append(str(res.get("text") or res.get("uri") or ""))
+        return "\n".join(p for p in parts if p) or "（无返回内容）"
+
+    async def _register_numen_tools(self):
+        """把 Numen 的 MCP 工具注册成 AstrBot 的 LLM 工具（跳过长轮询和 say）。"""
+        if self._tools_registered:
+            return
+        try:
+            result = await self._rpc("tools/list", {}, timeout=15)
+        except Exception as exc:
+            logger.warning("[mc_numen_bridge] 拉 MCP 工具列表失败 error=%s", type(exc).__name__)
+            return
+        tools = (result or {}).get("tools") or []
+        if not tools:
+            return
+        added: list[FunctionTool] = []
+        for item in tools:
+            raw = str(item.get("name") or "").strip()
+            if not raw or raw in _NUMEN_TOOL_SKIP:
+                continue
+            alias = "numen_" + re.sub(r"[^a-z0-9]+", "_", raw.lower()).strip("_")
+            src = item.get("inputSchema") or {}
+            props = dict(src.get("properties") or {})
+            props.pop("companion", None)
+            schema: dict = {"type": "object", "properties": props}
+            required = [x for x in (src.get("required") or []) if x != "companion"]
+            if required:
+                schema["required"] = required
+            desc = str(item.get("description") or "").strip()
+            desc = f"[Minecraft/Numen] {desc}（companion 已自动指定为同伴，不用传）"
+
+            async def handler(event, _raw=raw, **kwargs):
+                arguments = dict(kwargs)
+                companion = self._str("companion_name")
+                if companion:
+                    arguments["companion"] = companion
+                return await self._call_numen_tool(_raw, arguments)
+
+            added.append(FunctionTool(
+                name=alias, description=desc, parameters=schema,
+                handler=handler, execution_timeout=90,
+            ))
+        if not added:
+            return
+        try:
+            self.context.add_llm_tools(*added)
+        except Exception as exc:
+            logger.warning("[mc_numen_bridge] 注册 Numen 工具失败 error=%s", type(exc).__name__)
+            return
+        self._tools_registered = True
+        self._numen_tools = [t.name for t in added]
+        self._note("tools", f"已注册 {len(added)} 个 Numen 工具")
+        logger.info("[mc_numen_bridge] 已注册 %d 个 Numen 工具：%s",
+                    len(added), ", ".join(self._numen_tools))
+
     async def _connect(self):
         self._session_id = ""
         self._load_server_config()
         await self._rpc("initialize", {
             "protocolVersion": "2025-03-26", "capabilities": {},
-            "clientInfo": {"name": "astrbot-mc-bridge", "version": "0.2.9"},
+            "clientInfo": {"name": "astrbot-mc-bridge", "version": "0.3.0"},
         })
         await self._rpc("notifications/initialized", None, notify=True)
         self._connected = True
@@ -575,6 +679,7 @@ class McBridge(Star):
             try:
                 if not self._connected:
                     await self._connect()
+                    await self._register_numen_tools()
                 companion = self._str("companion_name")
                 if not companion:
                     if not getattr(self, "_no_companion_warned", False):
