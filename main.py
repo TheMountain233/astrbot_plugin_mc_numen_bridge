@@ -56,6 +56,8 @@ DEFAULTS = {
     "max_buffer": 40,
     "public_flush_seconds": 30,
     "say_mode": "command",
+    "friend_bridge_enabled": False,
+    "friend_bindings": [],
 }
 
 _QUERY_TAG_RE = re.compile(r"<query([^>]*)>(.*?)</query>", re.S)
@@ -84,7 +86,7 @@ _STR_FIELDS = {
     "self_mc_name": 40,
     "say_mode": 16,
 }
-_BOOL_FIELDS = ("chat_listen_enabled",)
+_BOOL_FIELDS = ("chat_listen_enabled", "friend_bridge_enabled")
 _BARE_NAME_RE = re.compile(r"^([^:：\s]{1,32})[:：]\s*(.+)$")
 
 
@@ -92,7 +94,7 @@ _BARE_NAME_RE = re.compile(r"^([^:：\s]{1,32})[:：]\s*(.+)$")
     "mc_bridge",
     "Hikari & TheMountain233（AI 生成）",
     "MC 桥（Numen）：把 Minecraft 里的对话接进 AstrBot 回复管线",
-    "0.3.2",
+    "0.4.0",
 )
 class McBridge(Star):
     def __init__(self, context: Context, config: dict | None = None):
@@ -114,7 +116,9 @@ class McBridge(Star):
         self._buffer_since = 0.0
         self._numen_tools: list[str] = []
         self._tools_registered = False
-        logger.info("[mc_numen_bridge] 已就位（版本 0.3.2，AI 生成）")
+        # 好友互通：最近从 QQ 说进游戏 / 从游戏说进 QQ 的文本，用来挡回声
+        self._echo: deque[dict] = deque(maxlen=40)
+        logger.info("[mc_numen_bridge] 已就位（版本 0.4.0，AI 生成）")
 
     def _note(self, kind: str, text: str) -> None:
         self._notes.append({
@@ -127,7 +131,7 @@ class McBridge(Star):
     def _status_payload(self) -> dict:
         return {
             "ok": True,
-            "version": "0.3.2",
+            "version": "0.4.0",
             "connected": bool(self._connected),
             "mcp_url": self._url,
             "companion": self._str("companion_name"),
@@ -140,6 +144,8 @@ class McBridge(Star):
             "max_buffer": self._int("max_buffer"),
             "public_flush_seconds": self._int("public_flush_seconds"),
             "poll_wait_seconds": self._int("poll_wait_seconds"),
+            "friend_bridge_enabled": self._bool("friend_bridge_enabled"),
+            "friend_binding_count": len(self._bindings()),
             "notes": list(self._notes)[-30:],
         }
 
@@ -161,6 +167,8 @@ class McBridge(Star):
             cfg[key] = self._int(key)
         for key in _BOOL_FIELDS:
             cfg[key] = self._bool(key)
+        cfg["friend_bindings"] = "\n".join(f"{b['qq']} = {b['mc_name']}"
+                                           for b in self._bindings())
         return cfg
 
     async def api_config_get(self):
@@ -221,6 +229,14 @@ class McBridge(Star):
                 changes[key] = raw.strip().lower() in ("1", "true", "yes", "on")
             else:
                 changes[key] = bool(raw)
+
+        if "friend_bindings" in payload:
+            try:
+                parsed = self._parse_bindings(payload.get("friend_bindings"))
+            except ValueError as exc:
+                return json_response({"ok": False, "error": str(exc)}, status_code=400)
+            changes["friend_bindings"] = "\n".join(
+                f"{item['qq']} = {item['mc_name']}" for item in parsed)
 
         if not changes:
             return json_response({"ok": False, "error": "没有要改的项"}, status_code=400)
@@ -308,6 +324,88 @@ class McBridge(Star):
         if isinstance(value, str):
             return value.strip().lower() in ("1", "true", "yes", "on", "开", "启用")
         return bool(value)
+
+    # ---- 好友互通对照表 ---------------------------------------------------
+    # 一项一条 {"qq": "QQ 号", "mc_name": "MC 名"}；配置里也可写成 "QQ号 = MC 名" 的文本
+    @staticmethod
+    def _parse_bindings(raw) -> list[dict]:
+        if raw is None:
+            return []
+        if isinstance(raw, str):
+            rows = [r.strip() for r in raw.replace("，", "\n").replace(",", "\n").splitlines()
+                    if r.strip()]
+        elif isinstance(raw, (list, tuple)):
+            rows = list(raw)
+        else:
+            raise ValueError("friend_bindings 要是列表或一行一条的文本")
+        out: list[dict] = []
+        seen_qq: set[str] = set()
+        seen_mc: set[str] = set()
+        for row in rows:
+            if isinstance(row, dict):
+                qq = str(row.get("qq") or "").strip()
+                mc = str(row.get("mc_name") or "").strip()
+            else:
+                text = str(row).strip()
+                if not text:
+                    continue
+                sep = "=" if "=" in text else ("：" if "：" in text else ":")
+                if sep not in text:
+                    raise ValueError(f"看不懂这一行：{text[:40]}（写成 QQ号 = MC 名）")
+                left, right = text.split(sep, 1) if sep != "：" else text.split("：", 1)
+                qq, mc = left.strip(), right.strip()
+            if not qq.isdigit() or not (5 <= len(qq) <= 14):
+                raise ValueError(f"QQ 号不对：{qq[:20]}")
+            if not (1 <= len(mc) <= 24):
+                raise ValueError(f"MC 名不对：{mc[:24]}")
+            key_mc = mc.casefold()
+            if qq in seen_qq or key_mc in seen_mc:
+                raise ValueError(f"重复的对照：{qq} / {mc}")
+            seen_qq.add(qq)
+            seen_mc.add(key_mc)
+            out.append({"qq": qq, "mc_name": mc})
+            if len(out) > 20:
+                raise ValueError("对照表最多 20 条")
+        return out
+
+    def _bindings(self) -> list[dict]:
+        try:
+            return self._parse_bindings(self._raw("friend_bindings"))
+        except ValueError as exc:
+            logger.warning("[mc_numen_bridge] friend_bindings 配置有问题：%s", exc)
+            return []
+
+    def _binding_by_mc(self, mc_name: str) -> dict | None:
+        if not mc_name:
+            return None
+        key = mc_name.casefold()
+        for item in self._bindings():
+            if item["mc_name"].casefold() == key:
+                return item
+        return None
+
+    def _binding_by_qq(self, qq: str) -> dict | None:
+        qq = str(qq or "").strip()
+        for item in self._bindings():
+            if item["qq"] == qq:
+                return item
+        return None
+
+    def _mark_echo(self, kind: str, target: str, text: str) -> None:
+        self._echo.append({"at": time.time(), "kind": kind, "target": target,
+                           "text": text.strip()[:500]})
+
+    def _take_echo(self, kind: str, target: str, text: str, window: float = 20.0) -> bool:
+        """window 秒内同一个文本刚由我发出过，就当回声丢掉。"""
+        now = time.time()
+        needle = text.strip()[:500]
+        for item in reversed(list(self._echo)):
+            if now - item["at"] > window:
+                continue
+            if item["kind"] == kind and item["target"] == target and item["text"] == needle:
+                self._echo.remove(item)
+                return True
+        return False
 
     # ---- 生命周期 ---------------------------------------------------------
     async def initialize(self):
@@ -443,11 +541,17 @@ class McBridge(Star):
         shown = f"{name}: {text}" if name else f"〔系统〕{text}"
         is_owner = bool(name and owner and name.casefold() == owner)
         if not is_owner:
+            forwarded = False
+            if self._bool("friend_bridge_enabled") and name:
+                target = self._binding_by_mc(name)
+                if target and not self._take_echo("qq2mc", name, text):
+                    forwarded = await self._send_qq_private(
+                        target["qq"], f"〔MC〕{name}: {text}")
             if not self._public_buffer:
                 self._buffer_since = time.time()
             self._public_buffer.append(shown)
             self._note("buffer", shown)
-            return web.json_response({"ok": True, "buffered": True})
+            return web.json_response({"ok": True, "buffered": True, "forwarded": forwarded})
         prefix = ""
         if self._public_buffer:
             prefix = "【公屏】\n" + "\n".join(self._public_buffer) + "\n【你对我说】\n"
@@ -627,7 +731,7 @@ class McBridge(Star):
         self._load_server_config()
         await self._rpc("initialize", {
             "protocolVersion": "2025-03-26", "capabilities": {},
-            "clientInfo": {"name": "astrbot-mc-bridge", "version": "0.3.2"},
+            "clientInfo": {"name": "astrbot-mc-bridge", "version": "0.4.0"},
         })
         await self._rpc("notifications/initialized", None, notify=True)
         self._connected = True
@@ -749,6 +853,69 @@ class McBridge(Star):
         self._note("inject", text[:80])
         logger.info("[mc_numen_bridge] 游戏里的话进来了 message_id=%s len=%d",
                     msg.message_id, len(text))
+
+    # ---- 好友互通：MC 公屏 <-> QQ 私聊 -------------------------------------
+    async def _send_qq_private(self, qq: str, text: str) -> bool:
+        platform_id = self._str("platform_id")
+        platform = self.context.get_platform_inst(platform_id)
+        if platform is None:
+            logger.warning("[mc_numen_bridge] 找不到平台 %s，好友的话没送到 QQ", platform_id)
+            return False
+        try:
+            from astrbot.core.message.components import Plain
+            from astrbot.core.message.message_event_result import MessageChain
+            from astrbot.core.platform.message_session import MessageSession
+            from astrbot.core.platform.message_type import MessageType
+        except Exception as exc:  # pragma: no cover
+            logger.warning("[mc_numen_bridge] 导入消息组件失败 %s", type(exc).__name__)
+            return False
+        session = MessageSession(platform_id, MessageType.FRIEND_MESSAGE, str(qq))
+        try:
+            await platform.send_by_session(session, MessageChain([Plain(text)]))
+        except Exception as exc:
+            logger.warning("[mc_numen_bridge] 发 QQ 私聊失败 qq=%s error=%s: %s",
+                           qq, type(exc).__name__, str(exc)[:120])
+            self._note("friend", f"发 QQ {qq} 失败")
+            return False
+        self._mark_echo("mc2qq", str(qq), text)
+        self._note("friend", f"公屏 -> QQ {qq}: {text[:60]}")
+        logger.info("[mc_numen_bridge] 公屏已转发给 QQ %s len=%d", qq, len(text))
+        return True
+
+    @filter.event_message_type(filter.EventMessageType.PRIVATE_MESSAGE, priority=-100)
+    async def _friend_qq_to_mc(self, event: AstrMessageEvent):
+        """对照表里的 QQ 好友发私聊：转成一句公屏话，不再走回复。"""
+        if not self._bool("friend_bridge_enabled"):
+            return
+        if event.get_extra("mc_bridge"):
+            return
+        try:
+            if event.get_platform_id() != self._str("platform_id"):
+                return
+            qq = str(event.get_sender_id() or "")
+        except Exception:
+            return
+        target = self._binding_by_qq(qq)
+        if not target:
+            return
+        text = " ".join((event.message_str or "").split()).strip()[:240]
+        if not text:
+            return
+        if self._take_echo("mc2qq", qq, text):
+            return
+        line = f"({target['mc_name']}) {text}"
+        said = await self._say_via_command(line)
+        if not said:
+            try:
+                await self._tool("say", {"companion": self._str("companion_name"),
+                                         "text": line}, timeout=20)
+                said = True
+            except Exception as exc:
+                logger.warning("[mc_numen_bridge] qq->mc 说进游戏失败 %s", type(exc).__name__)
+        if said:
+            self._mark_echo("qq2mc", target["mc_name"], text)
+            self._note("friend", f"QQ {qq} -> 公屏: {line[:60]}")
+        event.stop_event()
 
     # ---- 回复说回游戏 -----------------------------------------------------
     @filter.on_decorating_result(priority=-1000)

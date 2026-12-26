@@ -23,8 +23,9 @@
   .field { margin-bottom:10px; }
   .field label { display:block; font-size:12px; color:var(--muted); margin-bottom:3px; }
   .field .hint { font-size:11.5px; color:var(--muted); margin-top:3px; }
-  input[type=text], input[type=password], input[type=number] { width:100%; padding:8px 10px; font:inherit; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--fg); }
-  input[type=text]:focus, input[type=password]:focus, input[type=number]:focus { outline:2px solid var(--accent); outline-offset:-1px; }
+  input[type=text], input[type=password], input[type=number], textarea { width:100%; padding:8px 10px; font:inherit; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--fg); }
+  input[type=text]:focus, input[type=password]:focus, input[type=number]:focus, textarea:focus { outline:2px solid var(--accent); outline-offset:-1px; }
+  textarea { min-height:84px; resize:vertical; font-family:ui-monospace,Consolas,monospace; line-height:1.5; }
   .two { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
   .check { display:flex; align-items:center; gap:8px; font-size:13px; margin-bottom:10px; }
   .check input { width:18px; height:18px; }
@@ -82,6 +83,8 @@
   <div class="two">
     <div class="field"><label>say_mode（回复怎么说进游戏）</label><select id="say_mode" style="width:100%;padding:8px 10px;font:inherit;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg)"><option value="command">command · /say 真公屏（所有人可见）</option><option value="tool">tool · Numen say（仅主人可见）</option></select><div class="hint">command 需要 OP 权限，Numen 的 command 权限为 ask 时会先问一次；失败自动回退 say。</div></div>
   </div>
+  <div class="check"><input type="checkbox" id="friend_bridge_enabled" /><label for="friend_bridge_enabled">启用 QQ 好友互通（公屏里对照表内的玩家 ⇄ 对应 QQ 私聊）</label></div>
+  <div class="field"><label>friend_bindings（好友对照表：一行一条，QQ号 = MC 名）</label><textarea id="friend_bindings" placeholder="123456789 = Steve"></textarea><div class="hint">对照表里的 MC 玩家在公屏说的话会私聊发给对应 QQ；那个 QQ 私聊发来的话会用 /say 说进游戏。最多 20 条，默认留空。</div></div>
   <div class="bar">
     <button class="primary" id="saveBtn">保存并应用</button>
     <button id="reloadBtn">重新读取</button>
@@ -155,6 +158,8 @@ function fillForm(c) {
   for (const k of STR_KEYS) { const el = $(k); if (el) el.value = c[k] == null ? "" : c[k]; }
   for (const k of INT_KEYS) $(k).value = c[k] == null ? 0 : c[k];
   $("chat_listen_enabled").checked = !!c.chat_listen_enabled;
+  $("friend_bridge_enabled").checked = !!c.friend_bridge_enabled;
+  $("friend_bindings").value = c.friend_bindings || "";
   $("mcp_auth_token").value = "";
   $("tokenHint").textContent = c.mcp_auth_token_set
     ? "当前：已在配置里设置了令牌（留空保持不变）"
@@ -219,6 +224,8 @@ async function saveConfig() {
   for (const k of STR_KEYS) { const el = $(k); if (el) body[k] = el.value.trim(); }
   for (const k of INT_KEYS) { const v = Number($(k).value); body[k] = Number.isFinite(v) ? Math.round(v) : 0; }
   body.chat_listen_enabled = $("chat_listen_enabled").checked;
+  body.friend_bridge_enabled = $("friend_bridge_enabled").checked;
+  body.friend_bindings = $("friend_bindings").value;
   const token = $("mcp_auth_token").value.trim();
   if (token) body.mcp_auth_token = token;
   $("saveBtn").disabled = true;

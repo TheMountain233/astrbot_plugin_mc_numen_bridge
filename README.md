@@ -102,6 +102,8 @@ MIT，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.json` 里有令牌�
 | `chat_listen_enabled` | bool | `true` | 是否开公屏监听端口 |
 | `chat_listen_host` | string | `0.0.0.0` | 监听地址，只本机用可填 `127.0.0.1` |
 | `chat_listen_port` | int | `8766` | 监听端口 |
+| `friend_bridge_enabled` | bool | `false` | 打开后启用 QQ 好友互通：公屏里对照表内的 MC 玩家说话会私聊转给对应 QQ；那些 QQ 发来的私聊会用 `/say` 说进游戏 |
+| `friend_bindings` | string | 空 | 好友对照表，一行一条 `QQ号 = MC 名`，最多 20 条。对照表按个人填，仓库里默认留空 |
 | `say_mode` | string | `command` | 回复怎么说进游戏：`command` 用 `/say` 发真公屏（所有人可见，需要 OP；Numen command 权限为 ask 时会先问主人），失败自动回退 `tool`（Numen say，仅主人可见） |
 | `owner_mc_name` | string | 空（必填） | **必填**。主人在 MC 里的名字；公屏和 `<query>` 都只认这个名字说的话，留空则游戏里的话全部不进 |
 | `self_mc_name` | string | 空 | 我在 MC 里的名字；自己说的话会被丢掉 |
