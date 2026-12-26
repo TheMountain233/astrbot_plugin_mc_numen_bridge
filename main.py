@@ -94,7 +94,7 @@ _BARE_NAME_RE = re.compile(r"^([^:：\s]{1,32})[:：]\s*(.+)$")
     "mc_bridge",
     "Hikari & TheMountain233（AI 生成）",
     "MC 桥（Numen）：把 Minecraft 里的对话接进 AstrBot 回复管线",
-    "0.4.2",
+    "0.4.3",
 )
 class McBridge(Star):
     def __init__(self, context: Context, config: dict | None = None):
@@ -118,7 +118,7 @@ class McBridge(Star):
         self._tools_registered = False
         # 好友互通：最近从 QQ 说进游戏 / 从游戏说进 QQ 的文本，用来挡回声
         self._echo: deque[dict] = deque(maxlen=40)
-        logger.info("[mc_numen_bridge] 已就位（版本 0.4.2，AI 生成）")
+        logger.info("[mc_numen_bridge] 已就位（版本 0.4.3，AI 生成）")
 
     def _note(self, kind: str, text: str) -> None:
         self._notes.append({
@@ -131,7 +131,7 @@ class McBridge(Star):
     def _status_payload(self) -> dict:
         return {
             "ok": True,
-            "version": "0.4.2",
+            "version": "0.4.3",
             "connected": bool(self._connected),
             "mcp_url": self._url,
             "companion": self._str("companion_name"),
@@ -541,12 +541,8 @@ class McBridge(Star):
         shown = f"{name}: {text}" if name else f"〔系统〕{text}"
         is_owner = bool(name and owner and name.casefold() == owner)
         if not is_owner:
+            # 别人的公屏话只留作旁观，不再转发到那个人的 QQ
             forwarded = False
-            if self._bool("friend_bridge_enabled") and name:
-                target = self._binding_by_mc(name)
-                if target and not self._take_echo("qq2mc", name, text):
-                    forwarded = await self._send_qq_private(
-                        target["qq"], f"〔MC〕{name}: {text}")
             if not self._public_buffer:
                 self._buffer_since = time.time()
             self._public_buffer.append(shown)
@@ -731,7 +727,7 @@ class McBridge(Star):
         self._load_server_config()
         await self._rpc("initialize", {
             "protocolVersion": "2025-03-26", "capabilities": {},
-            "clientInfo": {"name": "astrbot-mc-bridge", "version": "0.4.2"},
+            "clientInfo": {"name": "astrbot-mc-bridge", "version": "0.4.3"},
         })
         await self._rpc("notifications/initialized", None, notify=True)
         self._connected = True
@@ -907,24 +903,10 @@ class McBridge(Star):
         text = " ".join((event.message_str or "").split()).strip()[:240]
         if not text:
             return
-        if self._take_echo("mc2qq", qq, text):
-            return
-        line = f"({target['mc_name']}) {text}"
-        said = await self._say_via_command(line)
-        if not said:
-            try:
-                await self._tool("say", {"companion": self._str("companion_name"),
-                                         "text": line}, timeout=20)
-                said = True
-            except Exception as exc:
-                logger.warning("[mc_numen_bridge] qq->mc 说进游戏失败 %s", type(exc).__name__)
-        if said:
-            self._mark_echo("qq2mc", target["mc_name"], text)
-            self._note("friend", f"QQ {qq} -> 公屏: {line[:60]}")
-            # 光已经替他念到公屏了；再把这条递进对话，让我真的接一句，不是当复读机
-            self._inject(f"【QQ 私聊·{target['mc_name']}】{text}",
-                         sender_id=qq, sender_name=target["mc_name"])
-        event.stop_event()
+        # 不把他 QQ 发来的话念到公屏；只当一句 QQ 私聊递进对话，
+        # 我就在 QQ 里回他（回复走正常平台回复）。
+        self._note("friend", f"QQ {qq} -> 对话: {text[:60]}")
+        self._inject(text, sender_id=qq, sender_name=target["mc_name"])
 
     # ---- 回复说回游戏 -----------------------------------------------------
     @filter.on_decorating_result(priority=-1000)
