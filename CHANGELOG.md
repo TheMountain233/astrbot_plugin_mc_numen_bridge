@@ -2,7 +2,7 @@
 
 ## 0.4.6 — 2026-12-27
 
-- 修 `mc-chat.ps1` 只认 `[CHAT]` 行的问题：现在也认 1.19+ 的 `[Server thread/INFO]: <名> 内容`（玩家公屏）和 `: [Hikari] 内容`（/say），三种格式都抓。
+- `mc-chat.ps1` 退回 0.4.3 原逻辑（只认 `[CHAT]` 行、`$Url` 原样），只保留编码修复（ps1 UTF-8 BOM + 控制台 UTF-8、bat `chcp 65001`、vbs UTF-16LE）。
 
 ## 0.4.5 — 2026-12-27
 
