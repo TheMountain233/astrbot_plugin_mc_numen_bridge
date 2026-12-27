@@ -27,14 +27,14 @@ from aiohttp import web
 from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.message_components import Plain
-from astrbot.api.platform import AstrBotMessage, MessageMember, MessageType
+from astrbot.api.platform import AstrBotMessage, Group, MessageMember, MessageType
 from astrbot.api.star import Context, Star, register
 from astrbot.core.agent.tool import FunctionTool
 from astrbot.api.web import json_response, request
 from astrbot.core.utils.astrbot_path import get_astrbot_data_path
 
 PLUGIN_NAME = "astrbot_plugin_mc_numen_bridge"
-PLUGIN_VERSION = "0.4.6"
+PLUGIN_VERSION = "0.5.0"
 
 # Numen 的这些工具由插件自己用，不再注册成 LLM 工具
 _NUMEN_TOOL_SKIP = ("get_events", "say")
@@ -59,6 +59,9 @@ DEFAULTS = {
     "say_mode": "command",
     "friend_bridge_enabled": False,
     "friend_bindings": [],
+    # MC 单独一个群会话：公屏 / Numen 的话都进这个群，不再混进 QQ 私聊
+    "mc_group_enabled": True,
+    "mc_group_id": "mc",
 }
 
 _QUERY_TAG_RE = re.compile(r"<query([^>]*)>(.*?)</query>", re.S)
@@ -86,8 +89,9 @@ _STR_FIELDS = {
     "owner_mc_name": 40,
     "self_mc_name": 40,
     "say_mode": 16,
+    "mc_group_id": 32,
 }
-_BOOL_FIELDS = ("chat_listen_enabled", "friend_bridge_enabled")
+_BOOL_FIELDS = ("chat_listen_enabled", "friend_bridge_enabled", "mc_group_enabled")
 _BARE_NAME_RE = re.compile(r"^([^:：\s]{1,32})[:：]\s*(.+)$")
 
 
@@ -147,6 +151,8 @@ class McBridge(Star):
             "poll_wait_seconds": self._int("poll_wait_seconds"),
             "friend_bridge_enabled": self._bool("friend_bridge_enabled"),
             "friend_binding_count": len(self._bindings()),
+            "mc_group_enabled": self._bool("mc_group_enabled"),
+            "mc_group_id": self._mc_group_id(),
             "notes": list(self._notes)[-30:],
         }
 
@@ -392,6 +398,10 @@ class McBridge(Star):
                 return item
         return None
 
+    def _mc_group_id(self) -> str:
+        """MC 群会话用的群号（不存在于 QQ，只是本地这个窗口的标识）。"""
+        return (self._str("mc_group_id") or "mc").strip()[:32] or "mc"
+
     def _mark_echo(self, kind: str, target: str, text: str) -> None:
         self._echo.append({"at": time.time(), "kind": kind, "target": target,
                            "text": text.strip()[:500]})
@@ -541,6 +551,21 @@ class McBridge(Star):
             return web.json_response({"ok": True, "ignored": "self"})
         shown = f"{name}: {text}" if name else f"〔系统〕{text}"
         is_owner = bool(name and owner and name.casefold() == owner)
+        if self._bool("mc_group_enabled"):
+            # 群会话模式：谁说的就是谁发的，每条单独进群、带名字，不攒批
+            if is_owner:
+                uid = self._str("owner_qq")
+                nick = self._str("owner_mc_name") or name
+            elif name:
+                bind = self._binding_by_mc(name)
+                uid = bind["qq"] if bind else f"mc:{name}"
+                nick = name
+            else:
+                uid = "mc:server"
+                nick = "系统"
+            self._note("group", shown)
+            self._inject(text, sender_id=uid, sender_name=nick)
+            return web.json_response({"ok": True, "injected": True})
         if not is_owner:
             # 别人的公屏话只留作旁观，不再转发到那个人的 QQ
             forwarded = False
@@ -573,7 +598,8 @@ class McBridge(Star):
                 self._public_buffer.clear()
                 self._buffer_since = 0.0
                 self._inject("【公屏·旁观】\n" + lines +
-                             "\n（以上是公屏看到的，不是直接对你说的。）")
+                             "\n（以上是公屏看到的，不是直接对你说的。）",
+                             sender_id="mc:public", sender_name="公屏")
                 self._note("flush", f"公屏旁观 {count} 行已递")
                 logger.info("[mc_numen_bridge] 公屏旁观已递进来 len=%d", len(lines))
             except asyncio.CancelledError:
@@ -830,7 +856,8 @@ class McBridge(Star):
                     logger.info("[mc_numen_bridge] 收到不是主人说的 query %d 条，已忽略", len(others))
                 if said:
                     # 同一批里连着说的几句并成一条，免得互相打断
-                    self._inject("\n".join(said))
+                    self._inject("\n".join(said),
+                                 sender_name=self._str("owner_mc_name"))
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -843,11 +870,15 @@ class McBridge(Star):
                 await asyncio.sleep(backoff)
 
     # ---- 注入对话管线 -----------------------------------------------------
-    def _inject(self, text: str, *, sender_id: str = "", sender_name: str = ""):
-        """把一句话当成私聊塞回对话管线。
+    def _inject(self, text: str, *, sender_id: str = "", sender_name: str = "",
+                group: bool | None = None):
+        """把一句话塞进对话管线。
 
-        默认是主人本人；给 sender_id/sender_name 时按那位好友的身份进来
-        （QQ 好友私聊接入时用它，免得把好友的话算到主人头上）。
+        默认按 ``mc_group_enabled`` 走：开着一个 MC 专属群会话（群号见
+        ``mc_group_id``），每条带发言人身份；关着时退回旧的假私聊（主人或
+        指定 QQ 的私聊窗口）。
+
+        sender_id / sender_name：发言人在 MC 里的身份（别人的话也照这个名字走）。
         """
         if not text:
             return
@@ -861,23 +892,38 @@ class McBridge(Star):
         if not owner_qq or not bot_id:
             logger.warning("[mc_numen_bridge] 未配置 owner_qq / bot_self_id，游戏里的话没接进来")
             return
+        use_group = self._bool("mc_group_enabled") if group is None else bool(group)
         uid = str(sender_id or owner_qq)
         msg = AstrBotMessage()
-        msg.type = MessageType.FRIEND_MESSAGE
         msg.self_id = bot_id
-        msg.session_id = uid
         msg.message_id = f"mc-{int(time.time() * 1000)}"
         msg.sender = MessageMember(user_id=uid, nickname=str(sender_name or ""))
         msg.message = [Plain(text)]
         msg.message_str = text
-        msg.raw_message = {"message_type": "private"}
         msg.timestamp = int(time.time())
+        if use_group:
+            gid = self._mc_group_id()
+            msg.type = MessageType.GROUP_MESSAGE
+            msg.session_id = gid
+            msg.group = Group(group_id=gid, group_name="Minecraft")
+            msg.raw_message = {"message_type": "group", "group_id": gid}
+        else:
+            msg.type = MessageType.FRIEND_MESSAGE
+            msg.session_id = uid
+            msg.raw_message = {"message_type": "private"}
         event = platform.create_event(msg)
         event.set_extra("mc_bridge", True)
+        if use_group:
+            # 群聊有概率/冷却门槛；游戏里来的话当成被点名（@），每次必醒。
+            # 醒了之后回不回、怎么回，还是按当时语境自己判断。
+            event.is_wake = True
+            event.is_at_or_wake_command = True
+            self._note("group", text[:80])
+        else:
+            self._note("inject", text[:80])
         platform.commit_event(event)
-        self._note("inject", text[:80])
-        logger.info("[mc_numen_bridge] 游戏里的话进来了 message_id=%s len=%d",
-                    msg.message_id, len(text))
+        logger.info("[mc_numen_bridge] 游戏里的话进来了 message_id=%s who=%s len=%d way=%s",
+                    msg.message_id, uid, len(text), "group" if use_group else "private")
 
     # ---- 好友私聊接入（单向：只在 QQ 里当对话） -----------------------------
     async def _send_qq_private(self, qq: str, text: str) -> bool:

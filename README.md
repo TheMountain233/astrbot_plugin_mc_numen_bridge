@@ -18,9 +18,10 @@ MIT，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.json` 里有令牌�
 
 ## 功能
 
-- **MCP 长轮询**：后台持续向 Numen MCP 服务器调用 `get_events`，把游戏里主人对同伴说的话变成一条 AstrBot 私聊消息（`message_id` 以 `mc-` 开头）。
+- **MCP 长轮询**：后台持续向 Numen MCP 服务器调用 `get_events`，把游戏里主人对同伴说的话变成一条 AstrBot 消息（`message_id` 以 `mc-` 开头）。
+- **MC 群会话（默认开）**：游戏里的话单独进一个群窗口（`<平台>:GroupMessage:<mc_group_id>`，群号默认 `mc`，只是个本地标识），不再混进 QQ 私聊。每条都带发言人身份：主人是主人的 QQ，`friend_bindings` 对照表里的好友用他的 QQ，认不出的用 `mc:名字`，系统行是 `mc:server`。群聊那套唤醒门槛对游戏来的话直接放行（当成被点名），每次必醒；醒了回不回还是按当时语境判断。关掉 `mc_group_enabled` 就退回旧做法：当主人的假私聊塞进私聊窗口，旁观那批仍按 `public_flush_seconds` 攒着送。
 - **回复原路返回**：经 `on_decorating_result` 截下回复文本，默认用 `/say` 说回游戏公屏（`say_mode=command`，失败自动回退 Numen `say`），不往 QQ 发。
-- **公屏监听（可关）**：开一个 HTTP 端口，收 PC 端脚本推来的公屏行；别人的话和系统消息先攒在缓冲里，主人开口时一起带上；也可按间隔单独投递。自己 `/say` 出去的行按 `[名字] 内容` 识别并丢弃，不会自己捡回来。
+- **公屏监听（可关）**：开一个 HTTP 端口，收 PC 端脚本推来的公屏行。群会话模式下每条实时进群、带发言人（不攒批）；关掉群会话时退化为旧的旁观缓冲：别人的话和系统消息先攒着，主人开口时一起带上，或按间隔单独投递。自己 `/say` 出去的行按 `[名字] 内容` 识别并丢弃，不会自己捡回来。
 - **QQ 好友私聊接入（可关，单向）**：`friend_bridge_enabled` 打开后，`friend_bindings` 对照表里的 QQ 发来私聊，会以该 QQ 本人的身份当作对话接入，我在 QQ 里正常回；不会把内容自动 `/say` 到 MC 公屏，也不会把公屏里那位玩家的发言转回 QQ。
 - **记忆插件友好**：注入的消息带 `mc-` 前缀，「我会牢牢记住你」插件的来源标记会把它们归为 `minecraft`。
 
@@ -103,6 +104,8 @@ MIT，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.json` 里有令牌�
 | `chat_listen_enabled` | bool | `true` | 是否开公屏监听端口 |
 | `chat_listen_host` | string | `127.0.0.1` | 监听地址；默认只听本机。PC 在另一台机器上时改成 `0.0.0.0` 或本机局域网 IP（接口无鉴权，只放可信局域网） |
 | `chat_listen_port` | int | `8766` | 监听端口 |
+| `mc_group_enabled` | bool | `true` | 是否启用 MC 群会话：开=游戏里的话都进下面那个群窗口，每条带发言人；关=退回旧的假私聊（塞进主人或对应 QQ 的私聊窗口） |
+| `mc_group_id` | string | `mc` | MC 群会话的群号，只是本地标识（会话形如 `<平台>:GroupMessage:<这个值>`），别填真实 QQ 群号 |
 | `friend_bridge_enabled` | bool | `false` | 打开后启用 QQ 好友私聊接入：对照表里的 QQ 发来私聊会以本人身份进对话，只在 QQ 里回，不自动转公屏 |
 | `friend_bindings` | string | 空 | 好友对照表，一行一条 `QQ号 = MC 名`，最多 20 条。对照表按个人填，仓库里默认留空 |
 | `say_mode` | string | `command` | 回复怎么说进游戏：`command` 用 `/say` 发真公屏（所有人可见，需要 OP；Numen command 权限为 ask 时会先问主人），失败自动回退 `tool`（Numen say，仅主人可见） |
@@ -111,7 +114,7 @@ MIT，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.json` 里有令牌�
 | `max_buffer` | int | `40` | 公屏旁观缓冲最多存多少行 |
 | `public_flush_seconds` | int | `30` | 大于 0 时每隔这么久把旁观内容单独投递一次；`0` 关闭，只在主人说话时附带 |
 
-> 提示：`public_flush_seconds > 0` 会周期性触发模型调用，注意花费。
+> 提示：`public_flush_seconds > 0` 会周期性触发模型调用，注意花费；这一条只在关掉 `mc_group_enabled` 后的旁观缓冲模式里起作用，群会话模式下公屏每条都直接进群。
 
 ## 公屏监听脚本
 

@@ -120,5 +120,17 @@
     "hint": "一行一条，写成「QQ号 = MC 名」；也可以在桥接面板里逐条填。最多 20 条，默认空，不含任何个人信息。",
     "type": "string",
     "default": ""
+  },
+  "mc_group_enabled": {
+    "description": "启用 MC 群会话（公屏 / Numen 的话单独进一个群窗口）",
+    "hint": "开着：游戏里的话都进 mc_group_id 这个群会话，每条带发言人身份（主人=owner_qq，对照表里的好友=其 QQ，认不出的用 mc:名字），公屏说话实时进、不攒批；关掉：退回旧的做法，当成主人的假私聊塞进私聊窗口，旁观那批仍按 public_flush_seconds 攒着送。",
+    "type": "bool",
+    "default": true
+  },
+  "mc_group_id": {
+    "description": "MC 群会话的群号",
+    "hint": "只是本地这个窗口的标识（不是真 QQ 群，别填真实群号）；会话形如 <平台>:GroupMessage:<这个值>。",
+    "type": "string",
+    "default": "mc"
   }
 }

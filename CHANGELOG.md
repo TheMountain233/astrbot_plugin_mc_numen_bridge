@@ -1,5 +1,14 @@
 # 更新日志
 
+## 0.5.0 — 2026-12-27
+
+- 新增 **MC 群会话**（`mc_group_enabled`，默认开；`mc_group_id`，默认 `mc`）：游戏里的话单独进一个群窗口（`<平台>:GroupMessage:<mc_group_id>`），不再混进 QQ 私聊。
+  - 每条带发言人身份：主人=主人 QQ，`friend_bindings` 里的好友=其 QQ，认不出的用 `mc:<名字>`，系统行用 `mc:server`。
+  - 群会话模式下公屏每条实时进群，不攒批；`public_flush_seconds` 只对旧的旁观缓冲模式有意义。
+  - 群聊唤醒门槛对游戏来的话直接放行（`is_at_or_wake_command`，当成被点名），每次必醒；醒了回不回仍按语境判断。
+  - `_forward_to_game` 照旧只看 `mc-` 前缀，群会话里主人的话、旁观的别人、Numen 的 `<query>` 回复都 `/say` 回去；QQ 私聊的回复不再被念进游戏（0.4.4 起）。
+  - 关掉 `mc_group_enabled` 退回旧行为（假私聊 + 旁观攒批）。
+
 ## 0.4.6 — 2026-12-27
 
 - `mc-chat.ps1` 退回 0.4.3 原逻辑（只认 `[CHAT]` 行、`$Url` 原样），只保留编码修复（ps1 UTF-8 BOM + 控制台 UTF-8、bat `chcp 65001`、vbs UTF-16LE）。
