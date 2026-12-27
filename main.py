@@ -40,7 +40,7 @@ from astrbot.api.web import json_response, request
 from astrbot.core.utils.astrbot_path import get_astrbot_data_path
 
 PLUGIN_NAME = "astrbot_plugin_mc_numen_bridge"
-PLUGIN_VERSION = "0.5.9"
+PLUGIN_VERSION = "0.5.10"
 
 # Numen 的这些工具由插件自己用，不再注册成 LLM 工具
 _NUMEN_TOOL_SKIP = ("get_events", "say")
@@ -71,6 +71,7 @@ DEFAULTS = {
     # 定时唤醒：>0 时每隔这么多秒往会话里塞一条唤醒（不触发回复），0 = 关
     "wake_interval_seconds": 0,
     "wake_prompt": "",
+    "wake_swallow_reply": True,
     "mc_scene_prompt": "",
 }
 
@@ -114,7 +115,8 @@ _STR_FIELDS = {
     "wake_prompt": 2000,
     "mc_scene_prompt": 2000,
 }
-_BOOL_FIELDS = ("chat_listen_enabled", "friend_bridge_enabled", "mc_group_enabled")
+_BOOL_FIELDS = ("chat_listen_enabled", "friend_bridge_enabled", "mc_group_enabled",
+                "wake_swallow_reply")
 _BARE_NAME_RE = re.compile(r"^([^:：\s]{1,32})[:：]\s*(.+)$")
 _ARROW_ECHO_RE = re.compile(r"^\s*(?:你|\S{1,24})\s*→\s*([^:：\s]{1,32})\s*[:：]\s*(.*)$", re.S)
 
@@ -1080,6 +1082,30 @@ class McBridge(Star):
             self._note("friend", f"QQ {qq} -> 对话: {text[:60]}")
 
     # ---- 回复说回游戏 -----------------------------------------------------
+    def _is_pure_wakeup(self, event: AstrMessageEvent) -> bool:
+        """这一轮是不是只有定时唤醒、没混进玩家的话。
+
+        合并过的消息会把多段文本合到 message_str / Plain 里，文本对不上唤醒词
+        就说明玩家的真话并进来了，这时候不能再吞。
+        """
+        wake = " ".join((self._str("wake_prompt") or self._WAKE_TEXT).split())
+        try:
+            msg = getattr(event, "message_obj", None)
+            parts = []
+            for comp in (getattr(msg, "message", None) or []):
+                t = getattr(comp, "text", None)
+                if isinstance(t, str) and t.strip():
+                    parts.append(t)
+            if not parts:
+                raw = str(getattr(msg, "message_str", "") or "").strip()
+                if raw:
+                    parts = [raw]
+            if not parts:
+                return False
+            return " ".join(" ".join(parts).split()) == wake
+        except Exception:
+            return False
+
     @filter.on_decorating_result(priority=-1000)
     async def _forward_to_game(self, event: AstrMessageEvent):
         if not event.get_extra("mc_bridge"):
@@ -1091,12 +1117,18 @@ class McBridge(Star):
             return
         result = event.get_result()
         if event.get_extra("mc_bridge_wakeup"):
-            # 定时唤醒：只让它醒着看看世界，结果一律丢掉，既不回游戏也不回 QQ。
-            if result is not None:
-                result.chain = []
-            event.set_extra("_mc_bridge_replied", True)
-            logger.info("[mc_numen_bridge] 定时唤醒已拦下回复（不发出）")
-            return
+            if not self._bool("wake_swallow_reply"):
+                logger.info("[mc_numen_bridge] 定时唤醒：开关关着，不吞回复")
+            elif self._is_pure_wakeup(event):
+                # 定时唤醒：只让它醒着看看世界，结果一律丢掉，既不回游戏也不回 QQ。
+                if result is not None:
+                    result.chain = []
+                event.set_extra("_mc_bridge_replied", True)
+                logger.info("[mc_numen_bridge] 定时唤醒已拦下回复（不发出）")
+                return
+            else:
+                # 这一轮混进了玩家的话（被防抖并到一起了）：不吞，照常回。
+                logger.info("[mc_numen_bridge] 定时唤醒混进了玩家的话，本轮不吞回复")
         text = result.get_plain_text().strip() if result is not None else ""
         # 游戏里来的话：回复只回游戏，不往 QQ 发。
         # 光 stop_event 挡不住 respond 阶段，得把结果链清空。
