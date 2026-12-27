@@ -34,6 +34,7 @@ from astrbot.api.web import json_response, request
 from astrbot.core.utils.astrbot_path import get_astrbot_data_path
 
 PLUGIN_NAME = "astrbot_plugin_mc_numen_bridge"
+PLUGIN_VERSION = "0.4.5"
 
 # Numen 的这些工具由插件自己用，不再注册成 LLM 工具
 _NUMEN_TOOL_SKIP = ("get_events", "say")
@@ -94,7 +95,7 @@ _BARE_NAME_RE = re.compile(r"^([^:：\s]{1,32})[:：]\s*(.+)$")
     "mc_bridge",
     "Hikari & TheMountain233（AI 生成）",
     "MC 桥（Numen）：把 Minecraft 里的对话接进 AstrBot 回复管线",
-    "0.4.5",
+    PLUGIN_VERSION,
 )
 class McBridge(Star):
     def __init__(self, context: Context, config: dict | None = None):
@@ -118,7 +119,7 @@ class McBridge(Star):
         self._tools_registered = False
         # 好友私聊接入：最近发出去 / 收到的文本，用来挡回声
         self._echo: deque[dict] = deque(maxlen=40)
-        logger.info("[mc_numen_bridge] 已就位（版本 0.4.5，AI 生成）")
+        logger.info("[mc_numen_bridge] 已就位（版本 %s，AI 生成）", PLUGIN_VERSION)
 
     def _note(self, kind: str, text: str) -> None:
         self._notes.append({
@@ -131,7 +132,7 @@ class McBridge(Star):
     def _status_payload(self) -> dict:
         return {
             "ok": True,
-            "version": "0.4.4",
+            "version": PLUGIN_VERSION,
             "connected": bool(self._connected),
             "mcp_url": self._url,
             "companion": self._str("companion_name"),
@@ -749,7 +750,7 @@ class McBridge(Star):
         self._load_server_config()
         await self._rpc("initialize", {
             "protocolVersion": "2025-03-26", "capabilities": {},
-            "clientInfo": {"name": "astrbot-mc-bridge", "version": "0.4.4"},
+            "clientInfo": {"name": "astrbot-mc-bridge", "version": PLUGIN_VERSION},
         })
         await self._rpc("notifications/initialized", None, notify=True)
         self._connected = True
