@@ -10,7 +10,7 @@ try {
   $OutputEncoding = [Text.Encoding]::UTF8
 } catch {}
 
-$Url = "http://127.0.0.1:8766/mc/chat"   # <-- 改成 AstrBot 所在机器的 IP:端口
+$Url = "http://192.168.x.x:8766/mc/chat"   # <-- 必须填 AstrBot 那台机器的 IP；127.0.0.1 只指本机，发不到
 
 $Log = Join-Path $PSScriptRoot "logs\latest.log"
 if (-not (Test-Path -LiteralPath $Log)) {
@@ -37,7 +37,10 @@ while ($true) {
       try {
         $bytes = [Text.Encoding]::UTF8.GetBytes($b)
         Invoke-RestMethod $Url -Method Post -Body $bytes -ContentType 'application/json; charset=utf-8' -TimeoutSec 5 | Out-Null
-      } catch {}
+      } catch {
+        # 发不出去就在窗口里喊一声：多半是 $Url 还写着 127.0.0.1（那是本机，不是 AstrBot 那台）
+        Write-Host ("[发送失败] " + $Url + "  " + $_.Exception.Message)
+      }
     }
   }
   Start-Sleep 2
