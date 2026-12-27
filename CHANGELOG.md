@@ -1,5 +1,10 @@
 # 更新日志
 
+## 0.4.5 — 2026-12-27
+
+- 去掉 `/mc/chat` 的令牌校验（`chat_listen_token` 整个移除，面板/脚本 `$Token` 也删）：太麻烦；`chat_listen_host` 默认仍是 `127.0.0.1`，只有本机脚本连得上，需要跨机器时再改 `0.0.0.0` 并自行加防火墙。
+- 修 PowerShell 中文乱码：`mc-chat.ps1` 改存带 BOM 的 UTF-8 并设控制台 UTF-8 输出，`双击启动.bat` 加 `chcp 65001`，`双击启动-隐藏.vbs` 改 UTF-16LE（BOM）。
+
 ## 0.4.4 — 2026-12-27
 
 - 安全：`/mc/chat` 公屏监听加令牌校验（请求头 `X-Bridge-Token` 或 `Authorization: Bearer`，不对一律 401），`chat_listen_host` 默认从 `0.0.0.0` 改为 `127.0.0.1`；`chat_listen_token` 留空会在启动时自动生成并写回配置。PC 端 `mc-chat.ps1` 同步加 `$Token`。

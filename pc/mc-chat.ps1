@@ -1,11 +1,16 @@
-# MC 公屏监听脚本（由 AI 生成）
+﻿# MC 公屏监听脚本（由 AI 生成）
 # 用法：把本脚本放到 Minecraft 版本的根目录（与 logs\latest.log 同一层），
 #       双击 双击启动.bat 启动；它会持续跟踪日志并把 [CHAT] 行 POST 给 AstrBot。
 # 发送地址：见脚本里的 $Url，按你的实际情况改 IP / 端口。
+# 说明：本文件是带 BOM 的 UTF-8，Windows PowerShell 5.1 会按 UTF-8 读，中文不会乱码。
 
 $ErrorActionPreference = "SilentlyContinue"
+try {
+  [Console]::OutputEncoding = [Text.Encoding]::UTF8
+  $OutputEncoding = [Text.Encoding]::UTF8
+} catch {}
+
 $Url = "http://127.0.0.1:8766/mc/chat"   # <-- 改成 AstrBot 所在机器的 IP:端口
-$Token = ""                              # <-- 填插件配置里的 chat_listen_token（AstrBot 日志/面板能看到）
 
 $Log = Join-Path $PSScriptRoot "logs\latest.log"
 if (-not (Test-Path -LiteralPath $Log)) {
@@ -26,8 +31,7 @@ while ($true) {
         $b = @{ line = $line } | ConvertTo-Json -Compress
         try {
           $bytes = [Text.Encoding]::UTF8.GetBytes($b)
-          $hdr = @{ "X-Bridge-Token" = $Token }
-          Invoke-RestMethod $Url -Method Post -Body $bytes -Headers $hdr -ContentType 'application/json; charset=utf-8' -TimeoutSec 5 | Out-Null
+          Invoke-RestMethod $Url -Method Post -Body $bytes -ContentType 'application/json; charset=utf-8' -TimeoutSec 5 | Out-Null
         } catch {}
       }
     }

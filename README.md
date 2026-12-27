@@ -101,9 +101,8 @@ MIT，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.json` 里有令牌�
 | `poll_wait_seconds` | int | `20` | 每轮 `get_events` 最多等多久；有动静立刻返回 |
 | `backoff_seconds` | int | `5` | 轮询断了之后的重连间隔 |
 | `chat_listen_enabled` | bool | `true` | 是否开公屏监听端口 |
-| `chat_listen_host` | string | `127.0.0.1` | 监听地址；只有本机的脚本能连。MC 在另一台机器上时改成 `0.0.0.0` 或本机局域网 IP 并保留令牌校验 |
+| `chat_listen_host` | string | `127.0.0.1` | 监听地址；默认只听本机。PC 在另一台机器上时改成 `0.0.0.0` 或本机局域网 IP（接口无鉴权，只放可信局域网） |
 | `chat_listen_port` | int | `8766` | 监听端口 |
-| `chat_listen_token` | string | 空 | `/mc/chat` 的请求令牌（敏感信息）；留空会在启动时自动生成一个并写回配置，面板会显示当前令牌供复制到 `mc-chat.ps1`，填 `__CLEAR__` 可清掉重新生成 |
 | `friend_bridge_enabled` | bool | `false` | 打开后启用 QQ 好友私聊接入：对照表里的 QQ 发来私聊会以本人身份进对话，只在 QQ 里回，不自动转公屏 |
 | `friend_bindings` | string | 空 | 好友对照表，一行一条 `QQ号 = MC 名`，最多 20 条。对照表按个人填，仓库里默认留空 |
 | `say_mode` | string | `command` | 回复怎么说进游戏：`command` 用 `/say` 发真公屏（所有人可见，需要 OP；Numen command 权限为 ask 时会先问主人），失败自动回退 `tool`（Numen say，仅主人可见） |
@@ -118,13 +117,13 @@ MIT，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.json` 里有令牌�
 
 `pc/` 目录里有三个文件：
 
-- `mc-chat.ps1`：主脚本，持续 `Get-Content -Wait` 跟踪 `logs\latest.log`，把含 `[CHAT]` 的行 POST 到 `http://<AstrBot 所在机器 IP>:端口/mc/chat`（带请求头 `X-Bridge-Token: <chat_listen_token>`，默认只监听 `127.0.0.1`）。
+- `mc-chat.ps1`：主脚本，持续 `Get-Content -Wait` 跟踪 `logs\latest.log`，把含 `[CHAT]` 的行 POST 到 `http://<AstrBot 所在机器 IP>:端口/mc/chat`（默认只监听 `127.0.0.1`）。
 - `双击启动.bat`：双击即用，会留一个小黑窗显示状态；关窗即停止。
 - `双击启动-隐藏.vbs`：双击后完全无窗口（出错也看不到，建议先用 `.bat` 确认能跑）。
 
 ### 使用步骤
 
-1. 改 `mc-chat.ps1` 里的 `$Url`，把 IP 换成 AstrBot 所在机器的局域网地址、端口换成 `chat_listen_port`；再把它下面的 `$Token` 填成 AstrBot 那边生成的 `chat_listen_token`（首次启动后写进插件配置，日志里也会说明已启用令牌校验）。
+1. 改 `mc-chat.ps1` 里的 `$Url`，把 IP 换成 AstrBot 所在机器的局域网地址、端口换成 `chat_listen_port`。
 2. 把 `pc/` 里的三个文件复制到 Minecraft 版本的根目录，也就是 `logs\latest.log` 的上一层（例如 `...\versions\1.20.1-Forge_47.4.16\`）。
 3. 双击 `双击启动.bat`（或 `双击启动-隐藏.vbs`）。启动后玩 MC 即可。
 
@@ -135,7 +134,7 @@ MIT，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.json` 里有令牌�
 
 ### POST 格式
 
-脚本发 `{"line": "<玩家> 内容"}` 或 `{"line": "任意系统行"}`，并带上请求头 `X-Bridge-Token: <chat_listen_token>`（也接受 `Authorization: Bearer <令牌>`）；不带或不对一律返回 401。插件也兼容老格式 `{"name": "...", "text": "..."}`。
+脚本发 `{"line": "<玩家> 内容"}` 或 `{"line": "任意系统行"}`。插件也兼容老格式 `{"name": "...", "text": "..."}`。
 
 处理规则：
 
