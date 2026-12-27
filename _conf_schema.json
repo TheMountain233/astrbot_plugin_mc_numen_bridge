@@ -61,9 +61,9 @@
   },
   "chat_listen_host": {
     "description": "公屏监听地址",
-    "hint": "一般填 0.0.0.0（局域网可访问），只想本机用就填 127.0.0.1。",
+    "hint": "默认 127.0.0.1 只收本机请求；确实要跨机器时改成 0.0.0.0 并保留下面 token 的校验。",
     "type": "string",
-    "default": "0.0.0.0"
+    "default": "127.0.0.1"
   },
   "chat_listen_port": {
     "description": "公屏监听端口",
@@ -118,6 +118,12 @@
   "friend_bindings": {
     "description": "好友对照表（QQ = MC 名）",
     "hint": "一行一条，写成「QQ号 = MC 名」；也可以在桥接面板里逐条填。最多 20 条，默认空，不含任何个人信息。",
+    "type": "string",
+    "default": ""
+  },
+  "chat_listen_token": {
+    "description": "公屏监听令牌（留空自动生成）",
+    "hint": "PC 端脚本请求 /mc/chat 时把它放在请求头 X-Bridge-Token（或 Authorization: Bearer）里，没带或不对一律 401。留空会自动生成一个并写回配置。",
     "type": "string",
     "default": ""
   }

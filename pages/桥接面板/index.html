@@ -75,6 +75,7 @@
     <div class="field"><label>backoff_seconds（断线重连间隔 1–60）</label><input type="number" id="backoff_seconds" min="1" max="60" /></div>
   </div>
   <div class="check"><input type="checkbox" id="chat_listen_enabled" /><label for="chat_listen_enabled">启用公屏监听（PC 端脚本 POST 到本机端口）</label></div>
+  <div class="field"><label>chat_listen_token（留空不改；填 __CLEAR__ 清除并重新生成）</label><input type="password" id="chat_listen_token" autocomplete="off" placeholder="留空保持不变" /><div class="hint" id="listenTokenHint"></div></div>
   <div class="two">
     <div class="field"><label>chat_listen_host</label><input type="text" id="chat_listen_host" /></div>
     <div class="field"><label>chat_listen_port（1024–65535）</label><input type="number" id="chat_listen_port" min="1024" max="65535" /></div>
@@ -161,6 +162,8 @@ function fillForm(c) {
   $("friend_bridge_enabled").checked = !!c.friend_bridge_enabled;
   $("friend_bindings").value = c.friend_bindings || "";
   $("mcp_auth_token").value = "";
+  $("chat_listen_token").value = "";
+  $("listenTokenHint").textContent = c.chat_listen_token_set ? "当前：已设置令牌（PC 脚本要带同一个 X-Bridge-Token）" : "当前：未设置，启动时会自动生成";
   $("tokenHint").textContent = c.mcp_auth_token_set
     ? "当前：已在配置里设置了令牌（留空保持不变）"
     : (c.mcp_auth_token_from_file ? "当前：使用 mcp_server.json 里的令牌" : "当前：未设置令牌");
@@ -228,6 +231,8 @@ async function saveConfig() {
   body.friend_bindings = $("friend_bindings").value;
   const token = $("mcp_auth_token").value.trim();
   if (token) body.mcp_auth_token = token;
+  const listenToken = $("chat_listen_token").value.trim();
+  if (listenToken) body.chat_listen_token = listenToken;
   $("saveBtn").disabled = true;
   msg.className = "msg"; msg.textContent = "保存中…";
   try {

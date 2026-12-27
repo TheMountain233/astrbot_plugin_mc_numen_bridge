@@ -5,6 +5,7 @@
 
 $ErrorActionPreference = "SilentlyContinue"
 $Url = "http://127.0.0.1:8766/mc/chat"   # <-- 改成 AstrBot 所在机器的 IP:端口
+$Token = ""                              # <-- 填插件配置里的 chat_listen_token（AstrBot 日志/面板能看到）
 
 $Log = Join-Path $PSScriptRoot "logs\latest.log"
 if (-not (Test-Path -LiteralPath $Log)) {
@@ -25,7 +26,8 @@ while ($true) {
         $b = @{ line = $line } | ConvertTo-Json -Compress
         try {
           $bytes = [Text.Encoding]::UTF8.GetBytes($b)
-          Invoke-RestMethod $Url -Method Post -Body $bytes -ContentType 'application/json; charset=utf-8' -TimeoutSec 5 | Out-Null
+          $hdr = @{ "X-Bridge-Token" = $Token }
+          Invoke-RestMethod $Url -Method Post -Body $bytes -Headers $hdr -ContentType 'application/json; charset=utf-8' -TimeoutSec 5 | Out-Null
         } catch {}
       }
     }

@@ -15,8 +15,10 @@ from __future__ import annotations
 import asyncio
 import base64
 import copy
+import hmac
 import json
 import re
+import secrets
 import time
 from collections import deque
 from pathlib import Path
@@ -49,8 +51,9 @@ DEFAULTS = {
     "poll_wait_seconds": 20,
     "backoff_seconds": 5,
     "chat_listen_enabled": True,
-    "chat_listen_host": "0.0.0.0",
+    "chat_listen_host": "127.0.0.1",
     "chat_listen_port": 8766,
+    "chat_listen_token": "",
     "owner_mc_name": "",
     "self_mc_name": "",
     "max_buffer": 40,
@@ -82,6 +85,7 @@ _STR_FIELDS = {
     "bot_self_id": 32,
     "platform_id": 64,
     "chat_listen_host": 64,
+    "chat_listen_token": 128,
     "owner_mc_name": 40,
     "self_mc_name": 40,
     "say_mode": 16,
@@ -94,7 +98,7 @@ _BARE_NAME_RE = re.compile(r"^([^:：\s]{1,32})[:：]\s*(.+)$")
     "mc_bridge",
     "Hikari & TheMountain233（AI 生成）",
     "MC 桥（Numen）：把 Minecraft 里的对话接进 AstrBot 回复管线",
-    "0.4.3",
+    "0.4.4",
 )
 class McBridge(Star):
     def __init__(self, context: Context, config: dict | None = None):
@@ -118,7 +122,7 @@ class McBridge(Star):
         self._tools_registered = False
         # 好友私聊接入：最近发出去 / 收到的文本，用来挡回声
         self._echo: deque[dict] = deque(maxlen=40)
-        logger.info("[mc_numen_bridge] 已就位（版本 0.4.3，AI 生成）")
+        logger.info("[mc_numen_bridge] 已就位（版本 0.4.4，AI 生成）")
 
     def _note(self, kind: str, text: str) -> None:
         self._notes.append({
@@ -131,7 +135,7 @@ class McBridge(Star):
     def _status_payload(self) -> dict:
         return {
             "ok": True,
-            "version": "0.4.3",
+            "version": "0.4.4",
             "connected": bool(self._connected),
             "mcp_url": self._url,
             "companion": self._str("companion_name"),
@@ -140,6 +144,7 @@ class McBridge(Star):
             "chat_listen_enabled": self._bool("chat_listen_enabled"),
             "chat_listen_host": self._str("chat_listen_host"),
             "chat_listen_port": self._int("chat_listen_port"),
+            "chat_listen_token_set": bool(self._str("chat_listen_token")),
             "buffer_count": len(self._public_buffer),
             "max_buffer": self._int("max_buffer"),
             "public_flush_seconds": self._int("public_flush_seconds"),
@@ -160,6 +165,8 @@ class McBridge(Star):
         cfg = {key: self._str(key) for key in _STR_FIELDS}
         cfg["mcp_auth_token"] = ""
         cfg["mcp_auth_token_set"] = bool(self._str("mcp_auth_token"))
+        cfg["chat_listen_token"] = ""
+        cfg["chat_listen_token_set"] = bool(self._str("chat_listen_token"))
         cfg["mcp_auth_token_from_file"] = (not self._str("mcp_auth_token")) and bool(
             (self._headers.get("Authorization") or self._headers.get("authorization"))
         )
@@ -202,6 +209,15 @@ class McBridge(Star):
         if "say_mode" in changes and changes["say_mode"] not in ("command", "tool"):
             return json_response({"ok": False, "error": "say_mode 只能是 command 或 tool"},
                                  status_code=400)
+        token = payload.get("chat_listen_token")
+        if isinstance(token, str):
+            token = token.strip()
+            if not token:
+                changes.pop("chat_listen_token", None)   # 留空 = 保持不变
+            elif token == "__CLEAR__":
+                changes["chat_listen_token"] = ""
+            else:
+                changes["chat_listen_token"] = token[:128]
         token = payload.get("mcp_auth_token")
         if isinstance(token, str) and token.strip():
             token = token.strip()
@@ -245,8 +261,8 @@ class McBridge(Star):
             notes.append("owner_mc_name 为空，游戏里的 <query> 将全部不认")
 
         before = {k: self._raw(k) for k in ("chat_listen_enabled", "chat_listen_host",
-                                            "chat_listen_port", "mcp_url",
-                                            "mcp_auth_token", "mcp_server_name")}
+                                            "chat_listen_port", "chat_listen_token",
+                                            "mcp_url", "mcp_auth_token", "mcp_server_name")}
         target.update(changes)
         saved = True
         saver = getattr(target, "save_config", None)
@@ -261,7 +277,8 @@ class McBridge(Star):
                                      status_code=500)
 
         listen_changed = any(before.get(k) != self._raw(k) for k in
-                             ("chat_listen_enabled", "chat_listen_host", "chat_listen_port"))
+                             ("chat_listen_enabled", "chat_listen_host", "chat_listen_port",
+                              "chat_listen_token"))
         mcp_changed = any(before.get(k) != self._raw(k) for k in
                           ("mcp_url", "mcp_auth_token", "mcp_server_name"))
         if listen_changed:
@@ -477,18 +494,35 @@ class McBridge(Star):
         self._headers = headers
 
     # ---- 公屏监听（PC 端脚本 POST 过来）----------------------------------
+    async def _ensure_listen_token(self) -> str:
+        """没有令牌就生成一个并写入配置（/mc/chat 只认带对令牌的请求）。"""
+        token = self._str("chat_listen_token")
+        if token:
+            return token
+        token = secrets.token_urlsafe(24)
+        try:
+            self.config["chat_listen_token"] = token
+            saver = getattr(self.config, "save_config", None)
+            if callable(saver):
+                await asyncio.to_thread(saver)
+        except Exception as exc:
+            logger.warning("[mc_numen_bridge] 保存公屏令牌失败 error=%s", type(exc).__name__)
+        return token
+
     async def _start_web(self):
         try:
-            app = web.Application()
+            token = await self._ensure_listen_token()
+            app = web.Application(client_max_size=64 * 1024)
             app.router.add_post("/mc/chat", self._handle_chat)
             runner = web.AppRunner(app)
             await runner.setup()
-            host = self._str("chat_listen_host") or "0.0.0.0"
+            host = self._str("chat_listen_host") or "127.0.0.1"
             port = self._int("chat_listen_port")
             site = web.TCPSite(runner, host, port)
             await site.start()
             self._web_runner = runner
-            logger.info("[mc_numen_bridge] 公屏监听已启动 %s:%d", host, port)
+            logger.info("[mc_numen_bridge] 公屏监听已启动 %s:%d（需带令牌，PC 端请求头 X-Bridge-Token）",
+                        host, port)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -503,6 +537,15 @@ class McBridge(Star):
         - 旧：{"name": "玩家", "text": "内容"}
         主人说的话直接递进对话管线；别人的话和我自己的话分开处理。
         """
+        expected = self._str("chat_listen_token")
+        given = str(request.headers.get("X-Bridge-Token") or "").strip()
+        if not given:
+            auth = str(request.headers.get("Authorization") or "").strip()
+            if auth.lower().startswith("bearer "):
+                given = auth[7:].strip()
+        if not expected or not given or not hmac.compare_digest(
+                given.encode("utf-8"), expected.encode("utf-8")):
+            return web.json_response({"ok": False, "error": "unauthorized"}, status=401)
         try:
             data = await request.json()
         except Exception:
@@ -635,6 +678,27 @@ class McBridge(Star):
             raise RuntimeError(str(payload["error"])[:200])
         return payload.get("result")
 
+    @staticmethod
+    def _image_dir() -> Path:
+        """解码出的图片放插件自己的数据目录，不堆在 data/temp。"""
+        return Path(get_astrbot_data_path()) / "plugin_data" / PLUGIN_NAME / "images"
+
+    @staticmethod
+    def _prune_images(out_dir: Path, keep_seconds: float = 86400.0, keep_max: int = 200) -> None:
+        """清掉过期的图片，并只留最近 keep_max 张。"""
+        try:
+            files = sorted((p for p in out_dir.glob("numen_*") if p.is_file()),
+                           key=lambda p: p.stat().st_mtime, reverse=True)
+            now = time.time()
+            for idx, p in enumerate(files):
+                if idx >= keep_max or now - p.stat().st_mtime > keep_seconds:
+                    try:
+                        p.unlink()
+                    except OSError:
+                        pass
+        except Exception:
+            pass
+
     async def _call_numen_tool(self, name: str, arguments: dict, *, timeout: float = 90) -> str:
         """调用 Numen 的一个工具，把 text 拼起来；图片落到临时目录回路径。"""
         try:
@@ -658,10 +722,11 @@ class McBridge(Star):
                 ext = "jpg" if "jpeg" in mime else "png"
                 try:
                     raw = base64.b64decode(data)
-                    out_dir = Path(get_astrbot_data_path()) / "temp"
+                    out_dir = self._image_dir()
                     out_dir.mkdir(parents=True, exist_ok=True)
                     path = out_dir / f"numen_{name}_{int(time.time() * 1000)}.{ext}"
                     path.write_bytes(raw)
+                    self._prune_images(out_dir)
                     parts.append(f"[图像已存至 {path}]")
                 except Exception as exc:
                     parts.append(f"[图像解码失败 {type(exc).__name__}]")
@@ -727,7 +792,7 @@ class McBridge(Star):
         self._load_server_config()
         await self._rpc("initialize", {
             "protocolVersion": "2025-03-26", "capabilities": {},
-            "clientInfo": {"name": "astrbot-mc-bridge", "version": "0.4.3"},
+            "clientInfo": {"name": "astrbot-mc-bridge", "version": "0.4.4"},
         })
         await self._rpc("notifications/initialized", None, notify=True)
         self._connected = True

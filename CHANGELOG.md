@@ -1,5 +1,11 @@
 # 更新日志
 
+## 0.4.4 — 2026-12-27
+
+- 安全：`/mc/chat` 公屏监听加令牌校验（请求头 `X-Bridge-Token` 或 `Authorization: Bearer`，不对一律 401），`chat_listen_host` 默认从 `0.0.0.0` 改为 `127.0.0.1`；`chat_listen_token` 留空会在启动时自动生成并写回配置。PC 端 `mc-chat.ps1` 同步加 `$Token`。
+- 收口：工具返回的图片改存 `data/plugin_data/astrbot_plugin_mc_numen_bridge/images/`，顺手清掉超过 24 小时或第 200 张之后的旧图。
+- logo 换成 256×256。
+
 ## 0.4.3 — 2026-12-26
 
 - 好友互通改成单向单面：QQ 好友私聊不再自动 `/say` 念到公屏，只在 QQ 里当对话接；公屏里对照表玩家说的话也不再自动私聊转发回他。
