@@ -34,7 +34,7 @@ from astrbot.api.web import json_response, request
 from astrbot.core.utils.astrbot_path import get_astrbot_data_path
 
 PLUGIN_NAME = "astrbot_plugin_mc_numen_bridge"
-PLUGIN_VERSION = "0.5.0"
+PLUGIN_VERSION = "0.5.1"
 
 # Numen 的这些工具由插件自己用，不再注册成 LLM 工具
 _NUMEN_TOOL_SKIP = ("get_events", "say")
@@ -93,6 +93,7 @@ _STR_FIELDS = {
 }
 _BOOL_FIELDS = ("chat_listen_enabled", "friend_bridge_enabled", "mc_group_enabled")
 _BARE_NAME_RE = re.compile(r"^([^:：\s]{1,32})[:：]\s*(.+)$")
+_ARROW_ECHO_RE = re.compile(r"^\s*(?:你|\S{1,24})\s*→\s*([^:：\s]{1,32})\s*[:：]\s*(.*)$", re.S)
 
 
 @register(
@@ -123,6 +124,8 @@ class McBridge(Star):
         self._tools_registered = False
         # 好友私聊接入：最近发出去 / 收到的文本，用来挡回声
         self._echo: deque[dict] = deque(maxlen=40)
+        # 同一句话短时间被两条路（公屏监听 / Numen 轮询）都送来时，只算一次
+        self._recent_injects: deque[dict] = deque(maxlen=20)
         logger.info("[mc_numen_bridge] 已就位（版本 %s，AI 生成）", PLUGIN_VERSION)
 
     def _note(self, kind: str, text: str) -> None:
@@ -549,6 +552,12 @@ class McBridge(Star):
             return web.json_response({"ok": False, "error": "empty line"}, status=400)
         if name and name.casefold() == self_name:
             return web.json_response({"ok": True, "ignored": "self"})
+        # Numen 的「你 → Hikari：…」是转述行，和 <query> 轮询重复，直接丢掉
+        arrow = _ARROW_ECHO_RE.match(text)
+        if arrow:
+            target = arrow.group(1).strip().casefold()
+            if target in {self_name, self._str("companion_name").casefold()} - {""}:
+                return web.json_response({"ok": True, "ignored": "query_echo"})
         shown = f"{name}: {text}" if name else f"〔系统〕{text}"
         is_owner = bool(name and owner and name.casefold() == owner)
         if self._bool("mc_group_enabled"):
@@ -882,6 +891,14 @@ class McBridge(Star):
         """
         if not text:
             return
+        key = re.sub(r"\s+", "", text)
+        now = time.time()
+        for item in self._recent_injects:
+            if item["key"] == key and now - item["at"] < 8:
+                self._note("dup", f"重复注入已拦下：{text[:60]}")
+                logger.info("[mc_numen_bridge] 重复注入已拦下 len=%d", len(text))
+                return
+        self._recent_injects.append({"key": key, "at": now})
         platform_id = self._str("platform_id")
         platform = self.context.get_platform_inst(platform_id)
         if platform is None:
