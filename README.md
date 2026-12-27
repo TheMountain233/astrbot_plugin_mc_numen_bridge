@@ -103,7 +103,7 @@ MIT，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.json` 里有令牌�
 | `chat_listen_enabled` | bool | `true` | 是否开公屏监听端口 |
 | `chat_listen_host` | string | `127.0.0.1` | 监听地址；只有本机的脚本能连。MC 在另一台机器上时改成 `0.0.0.0` 或本机局域网 IP 并保留令牌校验 |
 | `chat_listen_port` | int | `8766` | 监听端口 |
-| `chat_listen_token` | string | 空 | `/mc/chat` 的请求令牌（敏感信息）；留空会在启动时自动生成一个并写回配置，面板里填 `__CLEAR__` 可清掉重新生成 |
+| `chat_listen_token` | string | 空 | `/mc/chat` 的请求令牌（敏感信息）；留空会在启动时自动生成一个并写回配置，面板会显示当前令牌供复制到 `mc-chat.ps1`，填 `__CLEAR__` 可清掉重新生成 |
 | `friend_bridge_enabled` | bool | `false` | 打开后启用 QQ 好友私聊接入：对照表里的 QQ 发来私聊会以本人身份进对话，只在 QQ 里回，不自动转公屏 |
 | `friend_bindings` | string | 空 | 好友对照表，一行一条 `QQ号 = MC 名`，最多 20 条。对照表按个人填，仓库里默认留空 |
 | `say_mode` | string | `command` | 回复怎么说进游戏：`command` 用 `/say` 发真公屏（所有人可见，需要 OP；Numen command 权限为 ask 时会先问主人），失败自动回退 `tool`（Numen say，仅主人可见） |

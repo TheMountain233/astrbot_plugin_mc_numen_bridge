@@ -167,6 +167,7 @@ class McBridge(Star):
         cfg["mcp_auth_token_set"] = bool(self._str("mcp_auth_token"))
         cfg["chat_listen_token"] = ""
         cfg["chat_listen_token_set"] = bool(self._str("chat_listen_token"))
+        cfg["chat_listen_token_view"] = self._str("chat_listen_token")
         cfg["mcp_auth_token_from_file"] = (not self._str("mcp_auth_token")) and bool(
             (self._headers.get("Authorization") or self._headers.get("authorization"))
         )
@@ -500,13 +501,17 @@ class McBridge(Star):
         if token:
             return token
         token = secrets.token_urlsafe(24)
+        saved = False
         try:
             self.config["chat_listen_token"] = token
             saver = getattr(self.config, "save_config", None)
             if callable(saver):
                 await asyncio.to_thread(saver)
+                saved = True
         except Exception as exc:
             logger.warning("[mc_numen_bridge] 保存公屏令牌失败 error=%s", type(exc).__name__)
+        logger.info("[mc_numen_bridge] 已生成公屏令牌（面板可见，%s）",
+                    "已写入配置" if saved else "未能落盘，重启后会换新的")
         return token
 
     async def _start_web(self):
