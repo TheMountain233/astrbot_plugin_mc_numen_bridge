@@ -34,7 +34,7 @@ from astrbot.api.web import json_response, request
 from astrbot.core.utils.astrbot_path import get_astrbot_data_path
 
 PLUGIN_NAME = "astrbot_plugin_mc_numen_bridge"
-PLUGIN_VERSION = "0.5.2"
+PLUGIN_VERSION = "0.5.4"
 
 # Numen 的这些工具由插件自己用，不再注册成 LLM 工具
 _NUMEN_TOOL_SKIP = ("get_events", "say")
@@ -955,7 +955,7 @@ class McBridge(Star):
         event.set_extra("mc_bridge", True)
         if use_group:
             # 群聊有概率/冷却门槛；游戏里来的话当成被点名（@），每次必醒。
-            # 醒了之后回不回、怎么回，还是按当时语境自己判断。
+            # 只点亮 is_wake 会被群聊身份校验挡掉、没人接话（0.5.3 实测），先保持必醒。
             event.is_wake = True
             event.is_at_or_wake_command = True
             self._note("group", text[:80])
