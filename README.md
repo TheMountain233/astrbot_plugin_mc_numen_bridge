@@ -19,7 +19,9 @@ MIT，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.json` 里有令牌�
 ## 功能
 
 - **MCP 长轮询**：后台持续向 Numen MCP 服务器调用 `get_events`，把游戏里主人对同伴说的话变成一条 AstrBot 消息（`message_id` 以 `mc-` 开头）。
-- **MC 群会话（默认开）**：游戏里的话单独进一个群窗口（`<平台>:GroupMessage:<mc_group_id>`，群号默认 `mc`，只是个本地标识），不再混进 QQ 私聊。每条都带发言人身份：主人是主人的 QQ，`friend_bindings` 对照表里的好友用他的 QQ，认不出的用 `mc:名字`，系统行是 `mc:server`。群聊那套唤醒门槛对游戏来的话直接放行（当成被点名），每次必醒；醒了回不回还是按当时语境判断。关掉 `mc_group_enabled` 就退回旧做法：当主人的假私聊塞进私聊窗口，旁观那批仍按 `public_flush_seconds` 攒着送。
+- **MC 群会话（【实验性功能】，默认关）**：打开 `mc_group_enabled` 后，游戏里的话单独进一个群窗口（`<平台>:GroupMessage:<mc_group_id>`，群号默认 `mc`，只是个本地标识），不再混进 QQ 私聊。每条都带发言人身份：主人是主人的 QQ，`friend_bindings` 对照表里的好友用他的 QQ，认不出的用 `mc:名字`，系统行是 `mc:server`。注入时同时设 `is_wake` 与 `is_at_or_wake_command`（当成被点名），每次必醒；醒了回不回还是按当时语境判断。属于实验性功能，行为可能随版本调整；这个假群没有真实的 OneBot 信封，陪伴插件那类按原生群校验的模块会把它挡掉。关着时退回旧做法：当主人的假私聊塞进私聊窗口，旁观那批仍按 `public_flush_seconds` 攒着送。
+- **定时唤醒（可选）**：`wake_interval_seconds > 0` 时，每隔这么久往会话里注入一条唤醒消息（内容可用 `wake_prompt` 自定义）。这一轮会正常跑起来（能看、能用工具），但回复会被吞掉，不进公屏也不回 QQ。
+- **现场提示词**：MC 群窗口的每轮请求都会往 system prompt 里追加一段「【Minecraft 现场】」提示（说明消息来自 MC 桥接、`mc:server` 是系统行、工具结果会回到窗口），可用 `mc_scene_prompt` 整段替换。
 - **回复原路返回**：经 `on_decorating_result` 截下回复文本，默认用 `/say` 说回游戏公屏（`say_mode=command`，失败自动回退 Numen `say`），不往 QQ 发。
 - **公屏监听（可关）**：开一个 HTTP 端口，收 PC 端脚本推来的公屏行。群会话模式下每条实时进群、带发言人（不攒批）；关掉群会话时退化为旧的旁观缓冲：别人的话和系统消息先攒着，主人开口时一起带上，或按间隔单独投递。自己 `/say` 出去的行按 `[名字] 内容` 识别并丢弃，不会自己捡回来。
 - **QQ 好友私聊接入（可关，单向）**：`friend_bridge_enabled` 打开后，`friend_bindings` 对照表里的 QQ 发来私聊，会以该 QQ 本人的身份当作对话接入，我在 QQ 里正常回；不会把内容自动 `/say` 到 MC 公屏，也不会把公屏里那位玩家的发言转回 QQ。
@@ -104,7 +106,7 @@ MIT，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.json` 里有令牌�
 | `chat_listen_enabled` | bool | `true` | 是否开公屏监听端口 |
 | `chat_listen_host` | string | `127.0.0.1` | 监听地址；默认只听本机。PC 在另一台机器上时改成 `0.0.0.0` 或本机局域网 IP（接口无鉴权，只放可信局域网） |
 | `chat_listen_port` | int | `8766` | 监听端口 |
-| `mc_group_enabled` | bool | `true` | 是否启用 MC 群会话：开=游戏里的话都进下面那个群窗口，每条带发言人；关=退回旧的假私聊（塞进主人或对应 QQ 的私聊窗口） |
+| `mc_group_enabled` | bool | `false` | 【实验性功能】是否启用 MC 群会话：开=游戏里的话都进下面那个群窗口，每条带发言人；关=退回旧的假私聊（塞进主人或对应 QQ 的私聊窗口） |
 | `mc_group_id` | string | `mc` | MC 群会话的群号，只是本地标识（会话形如 `<平台>:GroupMessage:<这个值>`），别填真实 QQ 群号 |
 | `friend_bridge_enabled` | bool | `false` | 打开后启用 QQ 好友私聊接入：对照表里的 QQ 发来私聊会以本人身份进对话，只在 QQ 里回，不自动转公屏 |
 | `friend_bindings` | string | 空 | 好友对照表，一行一条 `QQ号 = MC 名`，最多 20 条。对照表按个人填，仓库里默认留空 |
@@ -113,6 +115,9 @@ MIT，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.json` 里有令牌�
 | `self_mc_name` | string | 空 | 我在 MC 里的名字；自己说的话会被丢掉 |
 | `max_buffer` | int | `40` | 公屏旁观缓冲最多存多少行 |
 | `public_flush_seconds` | int | `30` | 大于 0 时每隔这么久把旁观内容单独投递一次；`0` 关闭，只在主人说话时附带 |
+| `wake_interval_seconds` | int | `0` | 定时唤醒间隔（秒）；`0` 关闭。大于 0 时每隔这么久注入一条唤醒消息，这一轮的回复会被吞掉（不进公屏、不回 QQ） |
+| `wake_prompt` | string | 空 | 定时唤醒注入的消息正文；留空用内置默认「定时唤醒：去做点什么。若之前已有命令或目标，则继续遵循。」 |
+| `mc_scene_prompt` | string | 空 | MC 群窗口每轮请求追加的 system prompt 提示词；留空用内置的【Minecraft 现场】提示 |
 
 > 提示：`public_flush_seconds > 0` 会周期性触发模型调用，注意花费；这一条只在关掉 `mc_group_enabled` 后的旁观缓冲模式里起作用，群会话模式下公屏每条都直接进群。
 
@@ -148,13 +153,15 @@ MIT，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.json` 里有令牌�
 
 ## 与陪伴插件联动（可选）
 
-如果同时使用「我会永远陪着你」（private_companion），游戏里来的消息默认会经过私聊防抖和 Laya 判读，多等几秒。可以在该插件里给带 `mc_bridge` 标记的事件加旁路：
+如果同时使用「我会永远陪着你」（private_companion）：
 
-- `astrbot_host/turn_intent_router.py` 的 `prepare_turn_intent_bundle()`：检测到 `event.get_extra("mc_bridge")` 直接返回 `None`；
-- `astrbot_host/private_debounce.py` 的 `should_bypass_for_active_runner()`：带 `mc_bridge` 标记直接返回 `True`；
-- `astrbot_host/private_reply_decision.py` 的 `assess()`：带 `mc_bridge` 标记直接返回 `reply`。
+- **假私聊模式**（`mc_group_enabled=false`）：游戏里来的消息会经过私聊防抖和 Laya 判读，多等几秒。可以在该插件里给带 `mc_bridge` 标记的事件加旁路（`MC-BRIDGE-BYPASS` 注释处）：
+  - `astrbot_host/turn_intent_router.py` 的 `prepare_turn_intent_bundle()`：检测到 `event.get_extra("mc_bridge")` 直接返回 `None`；
+  - `astrbot_host/private_debounce.py` 的 `should_bypass_for_active_runner()`：带 `mc_bridge` 标记直接返回 `True`；
+  - `astrbot_host/private_reply_decision.py` 的 `assess()`：带 `mc_bridge` 标记直接返回 `reply`。
+- **MC 群会话模式**（`mc_group_enabled=true`，实验性）：假群消息会走陪伴插件正常的群聊通道（防抖、Laya 判读）。它不是真实的 QQ 群（没有 OneBot 原始信封），按原生消息校验的模块会直接拒绝，表现为消息进了管线却没人接话。
 
-**这一步是可选的，且会修改另一个插件，升级后会被覆盖。** 不改也能用，只是回复慢几秒。相关改动已在 `private_companion` 里加了 `MC-BRIDGE-BYPASS` 注释方便查找。
+**这些改动是可选的，且会修改另一个插件，升级后会被覆盖。** 不改也能用，只是慢几秒或收不到回话。
 
 ## 工作原理
 
@@ -165,7 +172,8 @@ MIT，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.json` 里有令牌�
    │                                                    │
    └─ MC 日志 [CHAT]  ──►  PC 脚本 POST /mc/chat  ──►    │
                                                         ▼
-                                    构建私聊消息（message_id = mc-…）
+                        构建消息（message_id = mc-…）
+                        mc_group_enabled 开 → 群窗口；关 → 主人/好友私聊
                                     注入 AstrBot 回复管线
                                                         │
                                                         ▼

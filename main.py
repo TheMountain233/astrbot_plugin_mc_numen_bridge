@@ -2,10 +2,16 @@
 
 两条路：
 1. MCP 长轮询：向 Numen 的 MCP 服务器反复调用 get_events，把游戏里主人
-   对同伴说的话（<query>）转成一条带 ``mc-`` 前缀的私聊消息，走正常回复
+   对同伴说的话（<query>）转成一条带 ``mc-`` 前缀的消息，走正常回复
    管线；回复由 on_decorating_result 截下，再用 Numen 的 say 说回游戏。
+   消息进哪：``mc_group_enabled`` 开着（【实验性功能】，默认关）进 MC 专属
+   群窗口 ``<平台>:GroupMessage:<mc_group_id>``；关着当主人的假私聊。
 2. 公屏监听：PC 端脚本把游戏日志里的 [CHAT] 行 POST 到本插件开的 HTTP
    端口，用来收游戏公共频道的发言和非玩家消息。
+
+另外：``wake_interval_seconds > 0`` 时定时注入一条唤醒消息（回复会被吞掉）；
+MC 群窗口的请求会追加「【Minecraft 现场】」system prompt 提示（可用
+``mc_scene_prompt`` 替换）。
 
 说明：本文件由 AI（DeepSeek）生成，并由使用者测试/调整；使用前请阅读
 README.md 与 DISCLAIMER.md。
