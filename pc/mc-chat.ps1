@@ -25,15 +25,19 @@ Write-Host "日志：$Log"
 while ($true) {
   if (-not (Test-Path -LiteralPath $Log)) { Start-Sleep 5; continue }
   Get-Content -LiteralPath $Log -Tail 0 -Wait -Encoding UTF8 | ForEach-Object {
-    if ($_ -match '\[CHAT\]\s*(.+)$') {
-      $line = $Matches[1].Trim()
-      if ($line) {
-        $b = @{ line = $line } | ConvertTo-Json -Compress
-        try {
-          $bytes = [Text.Encoding]::UTF8.GetBytes($b)
-          Invoke-RestMethod $Url -Method Post -Body $bytes -ContentType 'application/json; charset=utf-8' -TimeoutSec 5 | Out-Null
-        } catch {}
-      }
+    $line = ""
+    # 旧日志格式：[CHAT] <名字> 内容
+    if ($_ -match '\[CHAT\]\s*(.+)$') { $line = $Matches[1].Trim() }
+    # 1.19+ 普通聊天：[Server thread/INFO]: <The_Mountain233> 内容
+    elseif ($_ -match ': (<[^>]{1,32}>\s*.+)$') { $line = $Matches[1].Trim() }
+    # /say 出来的行：[Server thread/INFO]: [Hikari] 内容
+    elseif ($_ -match ': (\[[^\]]{1,32}\]\s*.+)$') { $line = $Matches[1].Trim() }
+    if ($line) {
+      $b = @{ line = $line } | ConvertTo-Json -Compress
+      try {
+        $bytes = [Text.Encoding]::UTF8.GetBytes($b)
+        Invoke-RestMethod $Url -Method Post -Body $bytes -ContentType 'application/json; charset=utf-8' -TimeoutSec 5 | Out-Null
+      } catch {}
     }
   }
   Start-Sleep 2

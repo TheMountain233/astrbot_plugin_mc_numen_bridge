@@ -117,7 +117,7 @@ MIT，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.json` 里有令牌�
 
 `pc/` 目录里有三个文件：
 
-- `mc-chat.ps1`：主脚本，持续 `Get-Content -Wait` 跟踪 `logs\latest.log`，把含 `[CHAT]` 的行 POST 到 `http://<AstrBot 所在机器 IP>:端口/mc/chat`（默认只监听 `127.0.0.1`）。
+- `mc-chat.ps1`：主脚本，持续 `Get-Content -Wait` 跟踪 `logs\latest.log`，把聊天行（`[CHAT] <名> 内容`、1.19+ 的 `<名> 内容`、`[名] 内容` 都认）POST 到 `http://<AstrBot 所在机器 IP>:端口/mc/chat`（默认只监听 `127.0.0.1`）。
 - `双击启动.bat`：双击即用，会留一个小黑窗显示状态；关窗即停止。
 - `双击启动-隐藏.vbs`：双击后完全无窗口（出错也看不到，建议先用 `.bat` 确认能跑）。
 
