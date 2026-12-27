@@ -34,7 +34,7 @@ from astrbot.api.web import json_response, request
 from astrbot.core.utils.astrbot_path import get_astrbot_data_path
 
 PLUGIN_NAME = "astrbot_plugin_mc_numen_bridge"
-PLUGIN_VERSION = "0.5.1"
+PLUGIN_VERSION = "0.5.2"
 
 # Numen 的这些工具由插件自己用，不再注册成 LLM 工具
 _NUMEN_TOOL_SKIP = ("get_events", "say")
@@ -63,6 +63,13 @@ DEFAULTS = {
     "mc_group_enabled": True,
     "mc_group_id": "mc",
 }
+
+_MC_SCENE_HINT = (
+    "【Minecraft 现场】你现在就在 Minecraft 的世界里，这个会话窗口就是游戏内现场，"
+    "对方是在游戏里对你说话（公屏 / 私聊）。这不是 QQ 群，别纠结自己是不是在群里。"
+    "要做事就用 numen_* 工具真的去做：numen_look 看周围，numen_lua 移动、挖、放、动手；"
+    "该调就调，别只用聊天描述自己做不到的事。"
+)
 
 _QUERY_TAG_RE = re.compile(r"<query([^>]*)>(.*?)</query>", re.S)
 _FROM_ATTR_RE = re.compile(r'from\s*=\s*"([^"]*)"')
@@ -127,6 +134,22 @@ class McBridge(Star):
         # 同一句话短时间被两条路（公屏监听 / Numen 轮询）都送来时，只算一次
         self._recent_injects: deque[dict] = deque(maxlen=20)
         logger.info("[mc_numen_bridge] 已就位（版本 %s，AI 生成）", PLUGIN_VERSION)
+
+    @filter.on_llm_request()
+    async def on_mc_llm_request(self, event, req):
+        """MC 群窗口的请求：往 system prompt 里加一段现场提示。"""
+        try:
+            if not self._bool("mc_group_enabled"):
+                return
+            umo = str(getattr(event, "unified_msg_origin", "") or "")
+            if not umo.endswith(":GroupMessage:" + self._mc_group_id()):
+                return
+            current = str(getattr(req, "system_prompt", "") or "")
+            if "【Minecraft 现场】" in current:
+                return
+            req.system_prompt = (current + "\n\n" + _MC_SCENE_HINT) if current else _MC_SCENE_HINT
+        except Exception:
+            pass
 
     def _note(self, kind: str, text: str) -> None:
         self._notes.append({
