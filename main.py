@@ -982,6 +982,11 @@ class McBridge(Star):
     async def _forward_to_game(self, event: AstrMessageEvent):
         if not event.get_extra("mc_bridge"):
             return
+        # 只回从游戏里来的话：QQ 里发的话不该被念进公屏。
+        mid = str(getattr(getattr(event, "message_obj", None), "message_id", "") or "")
+        if not mid.startswith("mc-"):
+            logger.info("[mc_numen_bridge] 跳过说进游戏（不是游戏里来的话） message_id=%s", mid[:24])
+            return
         result = event.get_result()
         text = result.get_plain_text().strip() if result is not None else ""
         # 游戏里来的话：回复只回游戏，不往 QQ 发。
