@@ -34,7 +34,7 @@ from astrbot.api.web import json_response, request
 from astrbot.core.utils.astrbot_path import get_astrbot_data_path
 
 PLUGIN_NAME = "astrbot_plugin_mc_numen_bridge"
-PLUGIN_VERSION = "0.5.6"
+PLUGIN_VERSION = "0.5.7"
 
 # Numen 的这些工具由插件自己用，不再注册成 LLM 工具
 _NUMEN_TOOL_SKIP = ("get_events", "say")
@@ -64,6 +64,7 @@ DEFAULTS = {
     "mc_group_id": "mc",
     # 定时唤醒：>0 时每隔这么多秒往会话里塞一条唤醒（不触发回复），0 = 关
     "wake_interval_seconds": 0,
+    "wake_prompt": "",
     "mc_scene_prompt": "",
 }
 
@@ -104,6 +105,7 @@ _STR_FIELDS = {
     "self_mc_name": 40,
     "say_mode": 16,
     "mc_group_id": 32,
+    "wake_prompt": 2000,
     "mc_scene_prompt": 2000,
 }
 _BOOL_FIELDS = ("chat_listen_enabled", "friend_bridge_enabled", "mc_group_enabled")
@@ -1012,7 +1014,7 @@ class McBridge(Star):
                 continue
             try:
                 owner = self._str("owner_qq")
-                self._inject(self._WAKE_TEXT, sender_id=owner,
+                self._inject(self._str("wake_prompt") or self._WAKE_TEXT, sender_id=owner,
                              sender_name=self._str("owner_mc_name") or "系统",
                              wakeup=True)
                 self._note("wake", "定时唤醒")

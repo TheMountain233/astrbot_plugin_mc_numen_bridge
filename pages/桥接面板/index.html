@@ -83,10 +83,11 @@
   <div class="two">
     <div class="field"><label>say_mode（回复怎么说进游戏）</label><select id="say_mode" style="width:100%;padding:8px 10px;font:inherit;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg)"><option value="command">command · /say 真公屏（所有人可见）</option><option value="tool">tool · Numen say（仅主人可见）</option></select><div class="hint">command 需要 OP 权限，Numen 的 command 权限为 ask 时会先问一次；失败自动回退 say。</div></div>
   </div>
-  <div class="check"><input type="checkbox" id="mc_group_enabled" /><label for="mc_group_enabled">启用 MC 群会话（公屏 / Numen 的话单独进一个群窗口，每条带发言人）</label></div>
+  <div class="check"><input type="checkbox" id="mc_group_enabled" /><label for="mc_group_enabled">【实验性功能】启用 MC 群会话（公屏 / Numen 的话单独进一个群窗口，每条带发言人）</label> <span class="hint" style="display:inline">实验性功能，行为可能随版本调整</span></div>
   <div class="field"><label>mc_group_id（MC 群会话的群号，本地标识，别填真实群号）</label><input type="text" id="mc_group_id" /><div class="hint">会话形如 &lt;平台&gt;:GroupMessage:&lt;这个值&gt;；游戏里来的话都进这里，看到的人是你、对照表里的好友、或者 mc:名字 的临时身份。</div></div>
   <div class="field"><label>wake_interval_seconds（定时唤醒间隔秒，0 = 关）</label><input type="number" id="wake_interval_seconds" min="0" max="86400" /><div class="hint">每隔这么多秒唤醒一次（能看世界、能动手），但这一轮不回复、也不进公屏。</div></div>
   <div class="check"><input type="checkbox" id="friend_bridge_enabled" /><label for="friend_bridge_enabled">启用 QQ 好友私聊接入（对照表里的 QQ 发来私聊，只在 QQ 里当对话回）</label></div>
+  <div class="field"><label>wake_prompt（定时唤醒提示词，留空用内置默认）</label><textarea id="wake_prompt" rows="4" placeholder="留空 = 定时唤醒时注入的「（定时唤醒：……）」"></textarea><div class="hint">定时唤醒往里塞的那条消息正文；只在 wake_interval_seconds &gt; 0 时用到。</div></div>
   <div class="field"><label>mc_scene_prompt（MC 群会话提示词，留空用内置默认）</label><textarea id="mc_scene_prompt" rows="6" placeholder="留空 = 内置的【Minecraft 现场】提示"></textarea><div class="hint">只注入 MC 群会话窗口的 system prompt，其他会话不受影响。保存后下一轮生效。</div></div>
   <div class="field"><label>friend_bindings（好友对照表：一行一条，QQ号 = MC 名）</label><textarea id="friend_bindings" placeholder="123456789 = Steve"></textarea><div class="hint">对照表里的 QQ 发来私聊会以本人身份接入对话，只在 QQ 里回，不自动发到 MC 公屏；公屏里该玩家的发言也不会转回 QQ。一行一条，最多 20 条，默认留空。</div></div>
   <div class="bar">
@@ -155,7 +156,7 @@ async function apiPost(route, body) {
   return j && j.data !== undefined ? j.data : j;
 }
 
-const STR_KEYS = ["say_mode","mc_group_id","mc_scene_prompt","mcp_server_name","companion_name","mcp_url","owner_qq","bot_self_id","platform_id","owner_mc_name","self_mc_name","chat_listen_host"];
+const STR_KEYS = ["say_mode","mc_group_id","mc_scene_prompt","wake_prompt","mcp_server_name","companion_name","mcp_url","owner_qq","bot_self_id","platform_id","owner_mc_name","self_mc_name","chat_listen_host"];
 const INT_KEYS = ["public_flush_seconds","poll_wait_seconds","backoff_seconds","chat_listen_port","max_buffer","wake_interval_seconds"];
 
 function fillForm(c) {
