@@ -1002,7 +1002,7 @@ class McBridge(Star):
                     msg.message_id, uid, len(text), "group" if use_group else "private")
 
     # ---- 定时唤醒（不触发回复） -------------------------------------------
-    _WAKE_TEXT = "（定时唤醒：只是叫你看看现在的世界，不用说话，也不用回消息。）"
+    _WAKE_TEXT = "定时唤醒：去做点什么。若之前已有命令或目标，则继续遵循。"
 
     async def _wake_loop(self):
         while not self._terminated:
