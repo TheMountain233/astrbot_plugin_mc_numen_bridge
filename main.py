@@ -34,7 +34,7 @@ from astrbot.api.web import json_response, request
 from astrbot.core.utils.astrbot_path import get_astrbot_data_path
 
 PLUGIN_NAME = "astrbot_plugin_mc_numen_bridge"
-PLUGIN_VERSION = "0.5.4"
+PLUGIN_VERSION = "0.5.5"
 
 # Numen 的这些工具由插件自己用，不再注册成 LLM 工具
 _NUMEN_TOOL_SKIP = ("get_events", "say")
@@ -60,8 +60,10 @@ DEFAULTS = {
     "friend_bridge_enabled": False,
     "friend_bindings": [],
     # MC 单独一个群会话：公屏 / Numen 的话都进这个群，不再混进 QQ 私聊
-    "mc_group_enabled": True,
+    "mc_group_enabled": False,
     "mc_group_id": "mc",
+    # 定时唤醒：>0 时每隔这么多秒往会话里塞一条唤醒（不触发回复），0 = 关
+    "wake_interval_seconds": 0,
 }
 
 _MC_SCENE_HINT = (
@@ -84,6 +86,7 @@ _INT_FIELDS = {
     "chat_listen_port": (1024, 65535),
     "max_buffer": (1, 200),
     "public_flush_seconds": (0, 3600),
+    "wake_interval_seconds": (0, 86400),
 }
 _STR_FIELDS = {
     "mcp_server_name": 64,
@@ -118,6 +121,7 @@ class McBridge(Star):
         self._task: asyncio.Task | None = None
         self._flush_task: asyncio.Task | None = None
         self._web_task: asyncio.Task | None = None
+        self._wake_task: asyncio.Task | None = None
         self._web_runner = None
         self._http: aiohttp.ClientSession | None = None
         self._session_id = ""
@@ -179,6 +183,7 @@ class McBridge(Star):
             "friend_binding_count": len(self._bindings()),
             "mc_group_enabled": self._bool("mc_group_enabled"),
             "mc_group_id": self._mc_group_id(),
+            "wake_interval_seconds": self._int("wake_interval_seconds"),
             "notes": list(self._notes)[-30:],
         }
 
@@ -306,11 +311,28 @@ class McBridge(Star):
             self._load_server_config()
             notes.append("MCP 设置已更新，正在重连")
 
+        if "wake_interval_seconds" in changes:
+            await self._restart_wake_loop()
+            notes.append("定时唤醒已按新设置重启" if self._int("wake_interval_seconds") > 0
+                         else "定时唤醒已关闭")
         if saved:
             self._note("config", "面板保存：" + ", ".join(sorted(changes)))
         return json_response({"ok": True, "saved": saved, "changed": sorted(changes),
                               "notes": notes, "config": self._config_payload(),
                               "status": self._status_payload()})
+
+    async def _restart_wake_loop(self):
+        """按当前配置启停定时唤醒。"""
+        task = self._wake_task
+        self._wake_task = None
+        if task:
+            task.cancel()
+            try:
+                await task
+            except (asyncio.CancelledError, Exception):
+                pass
+        if self._int("wake_interval_seconds") > 0 and not self._terminated:
+            self._wake_task = asyncio.create_task(self._wake_loop())
 
     async def _restart_web_listener(self):
         """按当前配置启停公屏监听（不牵连 MCP 轮询）。"""
@@ -451,6 +473,8 @@ class McBridge(Star):
         if self._bool("chat_listen_enabled"):
             self._web_task = asyncio.create_task(self._start_web())
             self._flush_task = asyncio.create_task(self._flush_loop())
+        if self._int("wake_interval_seconds") > 0:
+            self._wake_task = asyncio.create_task(self._wake_loop())
         try:
             register = getattr(self.context, "register_web_api", None)
             if callable(register):
@@ -467,10 +491,10 @@ class McBridge(Star):
 
     async def terminate(self):
         self._terminated = True
-        for task in (self._task, self._web_task, self._flush_task):
+        for task in (self._task, self._web_task, self._flush_task, self._wake_task):
             if task:
                 task.cancel()
-        for task in (self._task, self._web_task, self._flush_task):
+        for task in (self._task, self._web_task, self._flush_task, self._wake_task):
             if task:
                 try:
                     await task
@@ -483,7 +507,7 @@ class McBridge(Star):
                 pass
         if self._http and not self._http.closed:
             await self._http.close()
-        self._task = self._web_task = self._flush_task = None
+        self._task = self._web_task = self._flush_task = self._wake_task = None
         if self._numen_tools:
             try:
                 mgr = getattr(getattr(self.context, "provider_manager", None), "llm_tools", None)
@@ -903,7 +927,7 @@ class McBridge(Star):
 
     # ---- 注入对话管线 -----------------------------------------------------
     def _inject(self, text: str, *, sender_id: str = "", sender_name: str = "",
-                group: bool | None = None):
+                group: bool | None = None, wakeup: bool = False):
         """把一句话塞进对话管线。
 
         默认按 ``mc_group_enabled`` 走：开着一个 MC 专属群会话（群号见
@@ -916,12 +940,13 @@ class McBridge(Star):
             return
         key = re.sub(r"\s+", "", text)
         now = time.time()
-        for item in self._recent_injects:
-            if item["key"] == key and now - item["at"] < 8:
-                self._note("dup", f"重复注入已拦下：{text[:60]}")
-                logger.info("[mc_numen_bridge] 重复注入已拦下 len=%d", len(text))
-                return
-        self._recent_injects.append({"key": key, "at": now})
+        if not wakeup:
+            for item in self._recent_injects:
+                if item["key"] == key and now - item["at"] < 8:
+                    self._note("dup", f"重复注入已拦下：{text[:60]}")
+                    logger.info("[mc_numen_bridge] 重复注入已拦下 len=%d", len(text))
+                    return
+            self._recent_injects.append({"key": key, "at": now})
         platform_id = self._str("platform_id")
         platform = self.context.get_platform_inst(platform_id)
         if platform is None:
@@ -953,6 +978,8 @@ class McBridge(Star):
             msg.raw_message = {"message_type": "private"}
         event = platform.create_event(msg)
         event.set_extra("mc_bridge", True)
+        if wakeup:
+            event.set_extra("mc_bridge_wakeup", True)
         if use_group:
             # 群聊有概率/冷却门槛；游戏里来的话当成被点名（@），每次必醒。
             # 只点亮 is_wake 会被群聊身份校验挡掉、没人接话（0.5.3 实测），先保持必醒。
@@ -962,8 +989,30 @@ class McBridge(Star):
         else:
             self._note("inject", text[:80])
         platform.commit_event(event)
-        logger.info("[mc_numen_bridge] 游戏里的话进来了 message_id=%s who=%s len=%d way=%s",
+        logger.info("[mc_numen_bridge] %s message_id=%s who=%s len=%d way=%s",
+                    "定时唤醒进来了" if wakeup else "游戏里的话进来了",
                     msg.message_id, uid, len(text), "group" if use_group else "private")
+
+    # ---- 定时唤醒（不触发回复） -------------------------------------------
+    _WAKE_TEXT = "（定时唤醒：只是叫你看看现在的世界，不用说话，也不用回消息。）"
+
+    async def _wake_loop(self):
+        while not self._terminated:
+            interval = self._int("wake_interval_seconds")
+            if interval <= 0:
+                return
+            await asyncio.sleep(interval)
+            if self._terminated or self._int("wake_interval_seconds") <= 0:
+                continue
+            try:
+                owner = self._str("owner_qq")
+                self._inject(self._WAKE_TEXT, sender_id=owner,
+                             sender_name=self._str("owner_mc_name") or "系统",
+                             wakeup=True)
+                self._note("wake", "定时唤醒")
+            except Exception as exc:
+                logger.warning("[mc_numen_bridge] 定时唤醒失败 error_type=%s error=%s",
+                               type(exc).__name__, str(exc)[:160])
 
     # ---- 好友私聊接入（单向：只在 QQ 里当对话） -----------------------------
     async def _send_qq_private(self, qq: str, text: str) -> bool:
@@ -1027,6 +1076,13 @@ class McBridge(Star):
             logger.info("[mc_numen_bridge] 跳过说进游戏（不是游戏里来的话） message_id=%s", mid[:24])
             return
         result = event.get_result()
+        if event.get_extra("mc_bridge_wakeup"):
+            # 定时唤醒：只让它醒着看看世界，结果一律丢掉，既不回游戏也不回 QQ。
+            if result is not None:
+                result.chain = []
+            event.set_extra("_mc_bridge_replied", True)
+            logger.info("[mc_numen_bridge] 定时唤醒已拦下回复（不发出）")
+            return
         text = result.get_plain_text().strip() if result is not None else ""
         # 游戏里来的话：回复只回游戏，不往 QQ 发。
         # 光 stop_event 挡不住 respond 阶段，得把结果链清空。

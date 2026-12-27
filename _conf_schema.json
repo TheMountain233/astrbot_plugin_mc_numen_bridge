@@ -123,14 +123,20 @@
   },
   "mc_group_enabled": {
     "description": "启用 MC 群会话（公屏 / Numen 的话单独进一个群窗口）",
-    "hint": "开着：游戏里的话都进 mc_group_id 这个群会话，每条带发言人身份（主人=owner_qq，对照表里的好友=其 QQ，认不出的用 mc:名字），公屏说话实时进、不攒批；关掉：退回旧的做法，当成主人的假私聊塞进私聊窗口，旁观那批仍按 public_flush_seconds 攒着送。",
+    "hint": "开着：游戏里的话都进 mc_group_id 这个群会话，每条带发言人身份（主人=owner_qq，对照表里的好友=其 QQ，认不出的用 mc:名字），公屏说话实时进、不攒批；关掉：退回旧的做法，当成主人的假私聊塞进私聊窗口，旁观那批仍按 public_flush_seconds 攒着送。（默认关）",
     "type": "bool",
-    "default": true
+    "default": false
   },
   "mc_group_id": {
     "description": "MC 群会话的群号",
     "hint": "只是本地这个窗口的标识（不是真 QQ 群，别填真实群号）；会话形如 <平台>:GroupMessage:<这个值>。",
     "type": "string",
     "default": "mc"
+  },
+  "wake_interval_seconds": {
+    "description": "定时唤醒间隔（秒，0=关）",
+    "hint": "大于 0 时，每隔这么多秒往会话里注入一条「定时唤醒」消息：会像被叫醒一样跑一轮（能看、能用工具），但这一轮的回复不会发出去，也不进游戏公屏。",
+    "type": "int",
+    "default": 0
   }
 }
