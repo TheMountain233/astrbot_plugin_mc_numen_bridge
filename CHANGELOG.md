@@ -4,6 +4,7 @@
 
 - 定时唤醒默认提示词改为：「定时唤醒：去做点什么，不要干杵着。若之前已有命令或目标，则继续遵循。」
 - `wake_swallow_reply` 默认值改为关，并标注为【实验性功能】。
+- 作者署名收为 `TheMountain233`（去掉共同作者 Hikari）；README / DISCLAIMER 补上 Gemini 的贡献（WebUI 面板与 logo 设计）。
 
 ## 0.6.1 — 2027-01-01
 
@@ -12,8 +13,8 @@
 ## 0.6.0 — 2027-01-01
 
 - 拆分 main.py：常量 → `constants.py`；MCP 连接/轮询/工具注册 → `mcp_client.py`（McpMixin）；公屏监听 → `chat_listener.py`（ChatListenerMixin）；注入/定时唤醒/回复说回游戏/现场提示 → `inject.py`（InjectMixin）；面板 API → `panel_api.py`（PanelApiMixin）。`main.py` 只留类本体、生命周期和配置读取小工具。行为不变。
-- WebUI 桥接面板：状态轮询在页面不可见（切标签 / 最小化 / 手机切后台）时暂停，回来立刻补一次再继续；面板右下角会显示「页面不可见，已暂停刷新」。
-- `logo.png` 缩成 256×256。
+- WebUI 桥接面板由 Gemini 重新设计（像素小图标、深浅色切换、状态卡片、字数统计等）；状态轮询在页面不可见（切标签 / 最小化 / 手机切后台）时暂停，回来立刻补一次再继续；面板右下角会显示「页面不可见，已暂停刷新」。
+- 新 `logo.png` 由 Gemini 设计，后续缩成 256×256。
 
 ## 0.5.10 — 2026-12-27
 

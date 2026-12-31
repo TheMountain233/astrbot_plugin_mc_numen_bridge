@@ -6,13 +6,13 @@
 
 此外还有一个可选的**公屏监听**：PC 端脚本读取 Minecraft 日志里的 `[CHAT]` 行，POST 给插件，用来收集公共频道的发言与非玩家消息（进服、退出、死亡、成就、服务器公告等）。
 
-> **AI 生成声明**：本插件代码、文档与脚本由 AI（DeepSeek）生成，并经使用者实际测试与调整。请阅读 [DISCLAIMER.md](DISCLAIMER.md) 后再使用、修改或分发。
+> **AI 生成声明**：本插件代码、文档与脚本由 AI（DeepSeek）生成，WebUI 面板与 logo 由 Gemini 设计，并经使用者实际测试与调整。请阅读 [DISCLAIMER.md](DISCLAIMER.md) 后再使用、修改或分发。
 
 ---
 
 ## 许可证
 
-MIT，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.json` 里有令牌和本机设置，已在 `.gitignore` 里排除，不要提交。
+MIT © TheMountain233，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.json` 里有令牌和本机设置，已在 `.gitignore` 里排除，不要提交。
 
 ---
 
@@ -128,7 +128,7 @@ MIT，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.json` 里有令牌�
 | `self_mc_name` | string | 空 | 我在 MC 里的名字；自己说的话会被丢掉 |
 | `max_buffer` | int | `40` | 公屏旁观缓冲最多存多少行 |
 | `public_flush_seconds` | int | `30` | 大于 0 时每隔这么久把旁观内容单独投递一次；`0` 关闭，只在主人说话时附带 |
-| `wake_interval_seconds` | int | `0` | 定时唤醒间隔（秒）；`0` 关闭。大于 0 时每隔这么久注入一条唤醒消息，这一轮的回复会被吞掉（不进公屏、不回 QQ） |
+| `wake_interval_seconds` | int | `0` | 【实验性功能】定时唤醒间隔（秒）；`0` 关闭。大于 0 时每隔这么久注入一条唤醒消息 |
 | `wake_prompt` | string | 空 | 定时唤醒注入的消息正文；留空用内置默认「定时唤醒：去做点什么。若之前已有命令或目标，则继续遵循。」 |
 | `wake_swallow_reply` | bool | `false` | 【实验性功能】定时唤醒那一轮是否吞掉回复：开=不发出去（只是醒着动一动）；关=跟普通说话一样把回复说进游戏。该轮混进玩家真话时不吞 |
 | `mc_scene_prompt` | string | 空 | MC 群窗口每轮请求追加的 system prompt 提示词；留空用内置的【Minecraft 现场】提示 |

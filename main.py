@@ -8,7 +8,8 @@
 - ``panel_api.py``     PanelApiMixin：WebUI 桥接面板的状态 / 配置 API
 - ``main.py``          本文件：插件类本体、生命周期、配置读取小工具
 
-说明：本插件由 AI 生成，并由使用者测试/调整；使用前请阅读
+说明：本插件由 AI（DeepSeek 生成代码与文档，Gemini 设计 WebUI 与 logo）
+生成，并由使用者测试/调整；使用前请阅读
 README.md 与 DISCLAIMER.md。
 """
 from __future__ import annotations
@@ -41,7 +42,7 @@ from .panel_api import PanelApiMixin
 
 @register(
     "mc_bridge",
-    "Hikari & TheMountain233（AI 生成）",
+    "TheMountain233（AI 生成）",
     "MC 桥（Numen）：把 Minecraft 里的对话接进 AstrBot 回复管线",
     PLUGIN_VERSION,
 )
