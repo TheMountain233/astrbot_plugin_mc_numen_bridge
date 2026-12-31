@@ -16,6 +16,19 @@ MIT，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.json` 里有令牌�
 
 ---
 
+## 文件结构
+
+| 文件 | 内容 |
+| --- | --- |
+| `main.py` | 插件类本体、生命周期（启动/停止）、配置读取小工具 |
+| `constants.py` | 默认配置、提示词、正则、面板字段表 |
+| `mcp_client.py` | `McpMixin`：Numen MCP 连接、长轮询、`numen_*` 工具注册 |
+| `chat_listener.py` | `ChatListenerMixin`：公屏监听 HTTP 入口与旁观缓冲投递 |
+| `inject.py` | `InjectMixin`：消息注入、定时唤醒、回复说回游戏、现场提示词 |
+| `panel_api.py` | `PanelApiMixin`：WebUI 桥接面板的状态 / 配置 API |
+| `pages/桥接面板/index.html` | WebUI 面板页面 |
+| `pc/` | 公屏监听用的 PowerShell 脚本与启动器 |
+
 ## 功能
 
 - **MCP 长轮询**：后台持续向 Numen MCP 服务器调用 `get_events`，把游戏里主人对同伴说的话变成一条 AstrBot 消息（`message_id` 以 `mc-` 开头）。

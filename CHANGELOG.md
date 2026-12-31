@@ -1,5 +1,11 @@
 # 更新日志
 
+## 0.6.0 — 2027-01-01
+
+- 拆分 main.py：常量 → `constants.py`；MCP 连接/轮询/工具注册 → `mcp_client.py`（McpMixin）；公屏监听 → `chat_listener.py`（ChatListenerMixin）；注入/定时唤醒/回复说回游戏/现场提示 → `inject.py`（InjectMixin）；面板 API → `panel_api.py`（PanelApiMixin）。`main.py` 只留类本体、生命周期和配置读取小工具。行为不变。
+- WebUI 桥接面板：状态轮询在页面不可见（切标签 / 最小化 / 手机切后台）时暂停，回来立刻补一次再继续；面板右下角会显示「页面不可见，已暂停刷新」。
+- `logo.png` 缩成 256×256。
+
 ## 0.5.10 — 2026-12-27
 
 - 新增 `wake_swallow_reply`（默认开，面板可改）：定时唤醒那一轮的回复是否吞掉。关掉后跟普通说话一样把回复说进游戏。

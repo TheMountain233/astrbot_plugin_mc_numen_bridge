@@ -3,110 +3,1302 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>MC 桥（Numen）· 桥接面板</title>
+<title>MC 星灵桥 · Numen 桥接面板</title>
 <script src="/api/plugin/page/bridge-sdk.js"></script>
 <style>
-  :root { color-scheme: light dark; --fg:#1f2328; --muted:#6b7280; --bg:#f7f7f8; --card:#fff; --line:#e5e7eb; --ok:#16a34a; --bad:#dc2626; --accent:#2563eb; }
-  @media (prefers-color-scheme: dark) { :root { --fg:#e6e7ea; --muted:#9aa0a6; --bg:#16171b; --card:#1f2126; --line:#2c2f36; --accent:#60a5fa; } }
+  :root {
+    color-scheme: light dark;
+    --bg: #f1f5fb;
+    --bg-grid: rgba(100, 116, 139, 0.08);
+    --aura-1: rgba(14, 165, 233, 0.14);
+    --aura-2: rgba(147, 51, 234, 0.12);
+    --card: rgba(255, 255, 255, 0.94);
+    --card-solid: #ffffff;
+    --card-soft: #f8fafd;
+    --input-bg: #f6f8fc;
+    --fg: #141b2d;
+    --fg-soft: #334155;
+    --muted: #64748b;
+    --line: #dbe3f0;
+    --line-strong: #bac7de;
+    --shadow: 0 10px 28px -12px rgba(15, 23, 42, 0.10), 0 2px 6px rgba(15, 23, 42, 0.04);
+
+    /* Minecraft × Astral Portal 语义色 */
+    --emerald: #10b981;
+    --emerald-deep: #059669;
+    --emerald-bg: rgba(16, 185, 129, 0.12);
+    --redstone: #ef4444;
+    --redstone-bg: rgba(239, 68, 68, 0.12);
+    --diamond: #0284c7;
+    --diamond-bright: #0ea5e9;
+    --diamond-bg: rgba(14, 165, 233, 0.12);
+    --amethyst: #9333ea;
+    --amethyst-bg: rgba(147, 51, 234, 0.12);
+    --gold: #d97706;
+    --gold-bg: rgba(245, 158, 11, 0.14);
+
+    /* Minecraft 聊天终端始终保持深色黑曜石质感，还原游戏内 HUD */
+    --console-bg: #101522;
+    --console-line: #232d45;
+    --console-fg: #e2e8f0;
+    --console-muted: #7c8ba8;
+
+    --radius-lg: 16px;
+    --radius-md: 12px;
+    --radius-sm: 8px;
+    --mono: ui-monospace, "Cascadia Mono", "JetBrains Mono", Consolas, "Courier New", monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  }
+
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0b0f18;
+    --bg-grid: rgba(148, 163, 184, 0.06);
+    --aura-1: rgba(56, 189, 248, 0.15);
+    --aura-2: rgba(168, 85, 247, 0.16);
+    --card: rgba(20, 26, 40, 0.88);
+    --card-solid: #141a28;
+    --card-soft: #101522;
+    --input-bg: #0c101a;
+    --fg: #edf2fb;
+    --fg-soft: #cbd5e1;
+    --muted: #8b9bb8;
+    --line: #24304a;
+    --line-strong: #37486d;
+    --shadow: 0 14px 36px -14px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.35);
+
+    --emerald: #34d399;
+    --emerald-deep: #10b981;
+    --emerald-bg: rgba(52, 211, 153, 0.14);
+    --redstone: #f87171;
+    --redstone-bg: rgba(248, 113, 113, 0.14);
+    --diamond: #38bdf8;
+    --diamond-bright: #0ea5e9;
+    --diamond-bg: rgba(56, 189, 248, 0.15);
+    --amethyst: #c084fc;
+    --amethyst-bg: rgba(192, 132, 252, 0.15);
+    --gold: #fbbf24;
+    --gold-bg: rgba(251, 191, 36, 0.14);
+
+    --console-bg: #090d16;
+    --console-line: #1e2840;
+    --console-fg: #e2e8f0;
+    --console-muted: #7282a3;
+  }
+
   * { box-sizing: border-box; }
-  body { margin:0; padding:16px; font:14px/1.55 system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; background:var(--bg); color:var(--fg); }
-  h1 { font-size:17px; margin:0 0 2px; }
-  .sub { color:var(--muted); font-size:12px; margin-bottom:14px; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; margin-bottom:14px; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
-  .card .k { color:var(--muted); font-size:12px; }
-  .card .v { font-size:15px; font-weight:600; margin-top:2px; word-break:break-all; }
-  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; vertical-align:1px; }
-  .ok { background:var(--ok); } .bad { background:var(--bad); }
-  .panel { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px; margin-bottom:14px; }
-  .panel h2 { font-size:13px; margin:0 0 10px; color:var(--muted); font-weight:600; }
-  .field { margin-bottom:10px; }
-  .field label { display:block; font-size:12px; color:var(--muted); margin-bottom:3px; }
-  .field .hint { font-size:11.5px; color:var(--muted); margin-top:3px; }
-  input[type=text], input[type=password], input[type=number], textarea { width:100%; padding:8px 10px; font:inherit; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--fg); }
-  input[type=text]:focus, input[type=password]:focus, input[type=number]:focus, textarea:focus { outline:2px solid var(--accent); outline-offset:-1px; }
-  textarea { min-height:84px; resize:vertical; font-family:ui-monospace,Consolas,monospace; line-height:1.5; }
-  .two { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
-  .check { display:flex; align-items:center; gap:8px; font-size:13px; margin-bottom:10px; }
-  .check input { width:18px; height:18px; }
-  .bar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:4px 0 14px; }
-  button { font:inherit; padding:8px 14px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--fg); cursor:pointer; }
-  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
-  button:disabled { opacity:.55; cursor:default; }
-  .msg { font-size:12.5px; color:var(--muted); }
-  .msg.err { color:var(--bad); } .msg.good { color:var(--ok); }
-  .row { display:flex; gap:8px; font-size:13px; padding:3px 0; border-bottom:1px dashed var(--line); }
-  .row:last-child { border-bottom:none; }
-  .row .t { color:var(--muted); flex:0 0 64px; font-variant-numeric:tabular-nums; }
-  .row .k2 { flex:0 0 52px; color:var(--muted); }
-  .row .x { flex:1; word-break:break-all; }
-  .empty { color:var(--muted); font-size:13px; }
-  .note { color:var(--muted); font-size:12px; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font: 14px/1.55 var(--sans);
+    color: var(--fg);
+    background-color: var(--bg);
+    background-image:
+      radial-gradient(640px 260px at 14% -4%, var(--aura-1), transparent 70%),
+      radial-gradient(560px 280px at 88% -6%, var(--aura-2), transparent 70%),
+      linear-gradient(var(--bg-grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--bg-grid) 1px, transparent 1px);
+    background-size: 100% 100%, 100% 100%, 24px 24px, 24px 24px;
+    background-attachment: fixed;
+    min-height: 100vh;
+    padding: 18px 18px 36px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .app {
+    max-width: 1320px;
+    margin: 0 auto;
+  }
+
+  /* ---- 顶部星门 Hero ---- */
+  .hero {
+    position: relative;
+    overflow: hidden;
+    background: var(--card);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow);
+    padding: 16px 20px;
+    margin-bottom: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  /* 像素风格三色星门顶边条（绿宝石 → 钻石青 → 紫水晶传送门） */
+  .hero::before {
+    content: "";
+    position: absolute;
+    left: 0; right: 0; top: 0;
+    height: 4px;
+    background: repeating-linear-gradient(
+      90deg,
+      #22c55e 0 12px,
+      #10b981 12px 24px,
+      #06b6d4 24px 36px,
+      #38bdf8 36px 48px,
+      #8b5cf6 48px 60px,
+      #a855f7 60px 72px,
+      #38bdf8 72px 84px
+    );
+    opacity: 0.92;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
+  }
+  .portal-emblem {
+    width: 48px;
+    height: 48px;
+    flex: 0 0 48px;
+    border-radius: 12px;
+    background: linear-gradient(145deg, #1b1630, #0f172a);
+    border: 1px solid rgba(168, 85, 247, 0.4);
+    box-shadow: inset 0 0 14px rgba(56, 189, 248, 0.25), 0 4px 14px rgba(139, 92, 246, 0.25);
+    display: grid;
+    place-items: center;
+  }
+  .portal-emblem svg {
+    width: 34px;
+    height: 34px;
+    image-rendering: pixelated;
+  }
+  .brand-text { min-width: 0; }
+  .title-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  h1 {
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    margin: 0;
+    line-height: 1.25;
+  }
+  .ver-badge {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: var(--amethyst-bg);
+    color: var(--amethyst);
+    border: 1px solid color-mix(in srgb, var(--amethyst) 30%, transparent);
+  }
+  .sub {
+    color: var(--muted);
+    font-size: 12.5px;
+    margin-top: 3px;
+  }
+
+  .hero-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .live-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    font-weight: 600;
+    border: 1px solid var(--line);
+    background: var(--card-soft);
+    color: var(--fg-soft);
+    transition: all 0.2s ease;
+  }
+  .live-pill.online {
+    background: var(--emerald-bg);
+    border-color: color-mix(in srgb, var(--emerald) 38%, transparent);
+    color: var(--emerald);
+  }
+  .live-pill.offline {
+    background: var(--redstone-bg);
+    border-color: color-mix(in srgb, var(--redstone) 38%, transparent);
+    color: var(--redstone);
+  }
+  .pulse-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 2px; /* 像素方块指示灯 */
+    background: currentColor;
+    position: relative;
+    flex: 0 0 8px;
+  }
+  .live-pill.online .pulse-dot::after {
+    content: "";
+    position: absolute;
+    inset: -3px;
+    border-radius: 3px;
+    background: currentColor;
+    opacity: 0.45;
+    animation: mcPulse 1.8s ease-out infinite;
+  }
+  @keyframes mcPulse {
+    0% { transform: scale(0.9); opacity: 0.55; }
+    100% { transform: scale(2.0); opacity: 0; }
+  }
+
+  .icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 34px;
+    padding: 0 11px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--line);
+    background: var(--card-soft);
+    color: var(--fg-soft);
+    font: 600 12.5px/1 var(--sans);
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s, transform 0.1s;
+  }
+  .icon-btn:hover {
+    border-color: var(--diamond);
+    color: var(--fg);
+  }
+  .icon-btn:active { transform: translateY(1px); }
+  .icon-btn svg { width: 15px; height: 15px; flex: 0 0 15px; }
+  .icon-btn.spinning svg { animation: spin 0.65s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ---- HUD 状态概览网格 ---- */
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .card {
+    position: relative;
+    background: var(--card);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    padding: 12px 14px;
+    box-shadow: var(--shadow);
+    transition: border-color 0.2s, transform 0.15s;
+    overflow: hidden;
+  }
+  .card:hover {
+    border-color: var(--line-strong);
+    transform: translateY(-1px);
+  }
+  .card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+  .card .k {
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .card-ico {
+    width: 18px;
+    height: 18px;
+    flex: 0 0 18px;
+    opacity: 0.92;
+    image-rendering: pixelated;
+  }
+  .card .v {
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.3;
+    word-break: break-all;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .card .meta {
+    margin-top: 4px;
+    font-size: 11px;
+    color: var(--muted);
+    font-family: var(--mono);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    flex: 0 0 8px;
+  }
+  .ok { background: var(--emerald); box-shadow: 0 0 8px color-mix(in srgb, var(--emerald) 65%, transparent); }
+  .bad { background: var(--redstone); box-shadow: 0 0 8px color-mix(in srgb, var(--redstone) 55%, transparent); }
+  .warn { background: var(--gold); box-shadow: 0 0 8px color-mix(in srgb, var(--gold) 55%, transparent); }
+
+  /* Minecraft 经验条风格缓冲进度条 */
+  .xp-bar {
+    display: grid;
+    grid-template-columns: repeat(10, 1fr);
+    gap: 2px;
+    margin-top: 8px;
+    height: 6px;
+  }
+  .xp-seg {
+    border-radius: 1px;
+    background: color-mix(in srgb, var(--line) 85%, transparent);
+    transition: background 0.25s;
+  }
+  .xp-seg.on { background: var(--emerald); box-shadow: 0 0 6px color-mix(in srgb, var(--emerald) 45%, transparent); }
+  .xp-seg.on.mid { background: var(--gold); box-shadow: 0 0 6px color-mix(in srgb, var(--gold) 45%, transparent); }
+  .xp-seg.on.high { background: var(--redstone); box-shadow: 0 0 6px color-mix(in srgb, var(--redstone) 45%, transparent); }
+
+  /* 扩展能力状态条（利用 status 接口已有的群会话/唤醒/好友状态） */
+  .feature-strip {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    color: var(--muted);
+  }
+  .chip strong { color: var(--fg); font-weight: 600; }
+  .chip.active-purple {
+    border-color: color-mix(in srgb, var(--amethyst) 35%, transparent);
+    background: var(--amethyst-bg);
+    color: var(--amethyst);
+  }
+  .chip.active-purple strong { color: var(--amethyst); }
+  .chip.active-gold {
+    border-color: color-mix(in srgb, var(--gold) 35%, transparent);
+    background: var(--gold-bg);
+    color: var(--gold);
+  }
+  .chip.active-gold strong { color: var(--gold); }
+  .chip.active-emerald {
+    border-color: color-mix(in srgb, var(--emerald) 35%, transparent);
+    background: var(--emerald-bg);
+    color: var(--emerald);
+  }
+  .chip.active-emerald strong { color: var(--emerald); }
+
+  /* ---- 主体双栏工作区 ---- */
+  .workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1.42fr) minmax(330px, 0.98fr);
+    gap: 16px;
+    align-items: start;
+  }
+  @media (max-width: 1040px) {
+    .workspace { grid-template-columns: 1fr; }
+  }
+
+  .panel {
+    background: var(--card);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow);
+    padding: 18px;
+    margin-bottom: 16px;
+  }
+  .panel:last-child { margin-bottom: 0; }
+
+  .panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  .panel-title {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 15px;
+    font-weight: 700;
+    margin: 0;
+  }
+  .panel-title svg {
+    width: 18px;
+    height: 18px;
+    flex: 0 0 18px;
+    image-rendering: pixelated;
+  }
+  .panel-sub {
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  /* 分类切换标签 */
+  .tabs {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+  }
+  .tab-btn {
+    border: 1px solid var(--line);
+    background: var(--card-soft);
+    color: var(--muted);
+    font: 600 12.5px/1 var(--sans);
+    padding: 7px 12px;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .tab-btn:hover {
+    color: var(--fg);
+    border-color: var(--line-strong);
+  }
+  .tab-btn.active {
+    background: var(--diamond-bg);
+    border-color: color-mix(in srgb, var(--diamond) 48%, transparent);
+    color: var(--diamond);
+  }
+
+  /* 配置分组卡片 */
+  .cfg-group {
+    background: var(--card-soft);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    padding: 14px 15px 6px;
+    margin-bottom: 14px;
+  }
+  .cfg-group.hidden { display: none; }
+  .group-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .group-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--fg);
+  }
+  .group-title svg {
+    width: 16px;
+    height: 16px;
+    image-rendering: pixelated;
+  }
+  .tag-pill {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 5px;
+    border: 1px solid transparent;
+  }
+  .tag-exp {
+    background: var(--amethyst-bg);
+    color: var(--amethyst);
+    border-color: color-mix(in srgb, var(--amethyst) 30%, transparent);
+  }
+  .tag-req {
+    background: var(--gold-bg);
+    color: var(--gold);
+    border-color: color-mix(in srgb, var(--gold) 30%, transparent);
+  }
+  .tag-count {
+    font-family: var(--mono);
+    background: var(--diamond-bg);
+    color: var(--diamond);
+  }
+
+  /* 表单控件 */
+  .field { margin-bottom: 12px; }
+  .field-label-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 5px;
+  }
+  .field label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--fg-soft);
+  }
+  .key-code {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--muted);
+  }
+  .field .hint {
+    font-size: 11.5px;
+    color: var(--muted);
+    margin-top: 4px;
+    line-height: 1.45;
+  }
+
+  input[type=text], input[type=password], input[type=number], textarea, select {
+    width: 100%;
+    padding: 9px 11px;
+    font: 13.5px/1.45 var(--sans);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--input-bg);
+    color: var(--fg);
+    transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
+  }
+  input[type=text]:hover, input[type=password]:hover, input[type=number]:hover, textarea:hover, select:hover {
+    border-color: var(--line-strong);
+  }
+  input[type=text]:focus, input[type=password]:focus, input[type=number]:focus, textarea:focus, select:focus {
+    outline: none;
+    border-color: var(--diamond);
+    box-shadow: 0 0 0 3px var(--diamond-bg);
+  }
+  input[type=number] { font-family: var(--mono); }
+  textarea {
+    min-height: 88px;
+    resize: vertical;
+    font-family: var(--mono);
+    font-size: 12.5px;
+    line-height: 1.55;
+  }
+
+  .input-action-wrap {
+    display: flex;
+    gap: 6px;
+    align-items: stretch;
+  }
+  .input-action-wrap input { flex: 1; min-width: 0; }
+  .mini-btn {
+    padding: 0 10px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--line);
+    background: var(--card-solid);
+    color: var(--fg-soft);
+    font: 600 12px/1 var(--sans);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.15s;
+  }
+  .mini-btn:hover { border-color: var(--diamond); color: var(--diamond); }
+  .mini-btn.danger:hover { border-color: var(--redstone); color: var(--redstone); }
+
+  .two {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  @media (max-width: 640px) {
+    .two { grid-template-columns: 1fr; gap: 0; }
+  }
+
+  /* 现代开关卡片（保留原生 checkbox 语义与 id） */
+  .switch-card {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 12px;
+    margin-bottom: 12px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--line);
+    background: var(--card-solid);
+    cursor: pointer;
+    transition: border-color 0.15s;
+  }
+  .switch-card:hover { border-color: var(--line-strong); }
+  .switch-info { flex: 1; min-width: 0; }
+  .switch-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--fg);
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+  }
+  .switch-desc {
+    font-size: 11.5px;
+    color: var(--muted);
+    margin-top: 2px;
+    line-height: 1.45;
+  }
+  .mc-switch {
+    position: relative;
+    flex: 0 0 42px;
+    width: 42px;
+    height: 24px;
+    margin-top: 1px;
+  }
+  .mc-switch input {
+    position: absolute;
+    opacity: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    cursor: pointer;
+    z-index: 2;
+  }
+  .mc-switch .track {
+    position: absolute;
+    inset: 0;
+    border-radius: 6px; /* 微微带方块感的现代圆角 */
+    background: var(--line);
+    border: 1px solid var(--line-strong);
+    transition: background 0.2s, border-color 0.2s;
+  }
+  .mc-switch .track::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 18px;
+    height: 18px;
+    border-radius: 4px;
+    background: #ffffff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+    transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  .mc-switch input:checked + .track {
+    background: var(--emerald);
+    border-color: var(--emerald-deep);
+  }
+  .mc-switch input:checked + .track::after {
+    transform: translateX(18px);
+  }
+  .mc-switch input:focus-visible + .track {
+    box-shadow: 0 0 0 3px var(--diamond-bg);
+  }
+
+  /* 底部操作栏 */
+  .action-dock {
+    position: sticky;
+    bottom: 12px;
+    z-index: 10;
+    margin-top: 14px;
+    padding: 12px 14px;
+    border-radius: var(--radius-md);
+    background: var(--card-solid);
+    border: 1px solid var(--line-strong);
+    box-shadow: 0 12px 30px -10px rgba(0, 0, 0, 0.28);
+  }
+  .bar {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  button.btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    font: 600 13.5px/1 var(--sans);
+    padding: 10px 16px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--line-strong);
+    background: var(--card-soft);
+    color: var(--fg);
+    cursor: pointer;
+    transition: transform 0.1s, filter 0.15s, border-color 0.15s, box-shadow 0.15s;
+  }
+  button.btn:hover:not(:disabled) { border-color: var(--diamond); }
+  button.btn:active:not(:disabled) { transform: translateY(1px); }
+  /* Minecraft 绿宝石立体按钮风格 */
+  button.btn.primary {
+    background: linear-gradient(180deg, #10b981, #059669);
+    border-color: #047857;
+    color: #ffffff;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), inset 0 -3px 0 rgba(0, 0, 0, 0.22), 0 4px 14px rgba(16, 185, 129, 0.30);
+  }
+  button.btn.primary:hover:not(:disabled) {
+    filter: brightness(1.06);
+    border-color: #059669;
+  }
+  button.btn.primary:active:not(:disabled) {
+    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.25);
+  }
+  button.btn:disabled { opacity: 0.55; cursor: default; }
+
+  .dirty-flag {
+    display: none;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--gold);
+    background: var(--gold-bg);
+    padding: 4px 9px;
+    border-radius: 6px;
+  }
+  .dirty-flag.show { display: inline-flex; }
+
+  .msg {
+    font-size: 12.5px;
+    color: var(--muted);
+    font-weight: 500;
+  }
+  .msg.err { color: var(--redstone); }
+  .msg.good { color: var(--emerald); }
+
+  .note {
+    color: var(--muted);
+    font-size: 11.5px;
+    margin-top: 8px;
+    line-height: 1.5;
+  }
+
+  /* ---- 右栏：Minecraft 游戏内聊天室质感监控台 ---- */
+  .monitor-col {
+    position: sticky;
+    top: 16px;
+  }
+  @media (max-width: 1040px) {
+    .monitor-col { position: static; }
+  }
+
+  .console-box {
+    background: var(--console-bg);
+    border: 1px solid var(--console-line);
+    border-radius: var(--radius-md);
+    padding: 10px 12px;
+    color: var(--console-fg);
+    font-family: var(--mono);
+    font-size: 12.5px;
+    line-height: 1.55;
+    overflow-y: auto;
+    box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.35);
+  }
+  .console-box.buf-box { max-height: 230px; min-height: 82px; }
+  .console-box.log-box { max-height: 500px; min-height: 180px; }
+
+  .console-box::-webkit-scrollbar { width: 6px; }
+  .console-box::-webkit-scrollbar-thumb { background: #2c3855; border-radius: 3px; }
+  .console-box::-webkit-scrollbar-track { background: transparent; }
+
+  .row {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 6px 2px;
+    border-bottom: 1px dashed rgba(148, 163, 184, 0.14);
+  }
+  .row:last-child { border-bottom: none; }
+  .row .t {
+    color: var(--console-muted);
+    flex: 0 0 60px;
+    font-variant-numeric: tabular-nums;
+    font-size: 11.5px;
+    padding-top: 2px;
+  }
+  .row .k2 {
+    flex: 0 0 auto;
+    min-width: 52px;
+    text-align: center;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 4px;
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    background: rgba(148, 163, 184, 0.12);
+    color: #cbd5e1;
+  }
+  /* 不同事件类型的像素色标 */
+  .k2.k-query  { background: rgba(52, 211, 153, 0.16); color: #6ee7b7; border-color: rgba(52, 211, 153, 0.35); }
+  .k2.k-say    { background: rgba(56, 189, 248, 0.16); color: #7dd3fc; border-color: rgba(56, 189, 248, 0.35); }
+  .k2.k-mcp    { background: rgba(192, 132, 252, 0.16); color: #d8b4fe; border-color: rgba(192, 132, 252, 0.35); }
+  .k2.k-group  { background: rgba(168, 85, 247, 0.16); color: #e9d5ff; border-color: rgba(168, 85, 247, 0.35); }
+  .k2.k-wake   { background: rgba(251, 191, 36, 0.16); color: #fde68a; border-color: rgba(251, 191, 36, 0.35); }
+  .k2.k-friend { background: rgba(244, 114, 182, 0.16); color: #fbcfe8; border-color: rgba(244, 114, 182, 0.35); }
+  .k2.k-buffer,
+  .k2.k-flush  { background: rgba(148, 163, 184, 0.16); color: #cbd5e1; border-color: rgba(148, 163, 184, 0.3); }
+  .k2.k-config,
+  .k2.k-tools  { background: rgba(96, 165, 250, 0.16); color: #bfdbfe; border-color: rgba(96, 165, 250, 0.35); }
+  .k2.k-dup    { background: rgba(248, 113, 113, 0.16); color: #fecaca; border-color: rgba(248, 113, 113, 0.35); }
+  .k2.k-inject { background: rgba(45, 212, 191, 0.16); color: #99f6e4; border-color: rgba(45, 212, 191, 0.35); }
+
+  .row .x {
+    flex: 1;
+    word-break: break-all;
+    color: var(--console-fg);
+    font-family: var(--sans);
+    font-size: 13px;
+  }
+  .buf-line-idx {
+    color: #4ade80;
+    flex: 0 0 24px;
+    font-size: 11px;
+    opacity: 0.75;
+    padding-top: 2px;
+  }
+  .empty {
+    color: var(--console-muted);
+    font-size: 12.5px;
+    text-align: center;
+    padding: 20px 8px;
+    font-family: var(--sans);
+  }
+
+  .filter-pills {
+    display: flex;
+    gap: 5px;
+    align-items: center;
+  }
+  .fpill {
+    border: 1px solid var(--line);
+    background: var(--card-soft);
+    color: var(--muted);
+    font: 600 11px/1 var(--sans);
+    padding: 4px 8px;
+    border-radius: 5px;
+    cursor: pointer;
+  }
+  .fpill.active {
+    background: var(--diamond-bg);
+    border-color: color-mix(in srgb, var(--diamond) 45%, transparent);
+    color: var(--diamond);
+  }
+
+  .sync-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    color: var(--muted);
+    font-family: var(--mono);
+  }
+  .sync-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 1px;
+    background: var(--emerald);
+  }
+
+  @media (max-width: 640px) {
+    body { padding: 12px 12px 28px; }
+    .hero { padding: 14px; }
+    .panel { padding: 14px; }
+    .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
 </style>
 </head>
 <body>
-<h1>MC 桥（Numen）· 桥接面板</h1>
-<div class="sub">AstrBot × Minecraft · 状态查看 + 配置编辑</div>
+<div class="app">
 
-<div class="grid" id="cards"></div>
+  <!-- 顶部星门 Hero -->
+  <header class="hero">
+    <div class="brand">
+      <div class="portal-emblem" aria-hidden="true">
+        <!-- 像素风黑曜石星辰传送门 SVG -->
+        <svg viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <!-- 黑曜石门框 -->
+          <rect x="2" y="1" width="12" height="14" fill="#1e1b2e"/>
+          <rect x="2" y="1" width="2" height="14" fill="#2e2444"/>
+          <rect x="12" y="1" width="2" height="14" fill="#2e2444"/>
+          <rect x="2" y="1" width="12" height="2" fill="#3b2d58"/>
+          <rect x="2" y="13" width="12" height="2" fill="#251d38"/>
+          <!-- 角落青色符文像素 -->
+          <rect x="2" y="1" width="1" height="1" fill="#38bdf8"/>
+          <rect x="13" y="1" width="1" height="1" fill="#38bdf8"/>
+          <rect x="2" y="14" width="1" height="1" fill="#38bdf8"/>
+          <rect x="13" y="14" width="1" height="1" fill="#38bdf8"/>
+          <!-- 星空传送门漩涡 -->
+          <rect x="4" y="3" width="8" height="10" fill="#1d1844"/>
+          <rect x="5" y="4" width="6" height="8" fill="#4c1d95"/>
+          <rect x="5" y="4" width="3" height="4" fill="#0284c7" opacity="0.65"/>
+          <rect x="8" y="8" width="3" height="4" fill="#9333ea" opacity="0.75"/>
+          <!-- 发光像素聊天气泡 + 四芒星 -->
+          <rect x="6" y="5" width="4" height="4" fill="#38bdf8"/>
+          <rect x="7" y="6" width="2" height="2" fill="#f0f9ff"/>
+          <rect x="7" y="5" width="2" height="1" fill="#bae6fd"/>
+          <rect x="6" y="9" width="1" height="1" fill="#38bdf8"/>
+          <!-- 草方块底座点缀 -->
+          <rect x="0" y="14" width="2" height="1" fill="#22c55e"/>
+          <rect x="0" y="15" width="2" height="1" fill="#7c4a21"/>
+          <rect x="14" y="14" width="2" height="1" fill="#22c55e"/>
+          <rect x="14" y="15" width="2" height="1" fill="#7c4a21"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <div class="title-row">
+          <h1>MC 星灵桥 · Numen</h1>
+          <span class="ver-badge" id="verBadge">v—</span>
+        </div>
+        <div class="sub">AstrBot × Minecraft · 跨次元状态监控与实时配置面板</div>
+      </div>
+    </div>
 
-<div class="panel" id="cfgPanel">
-  <h2>配置</h2>
-  <div class="two">
-    <div class="field"><label>mcp_server_name</label><input type="text" id="mcp_server_name" /><div class="hint">data/mcp_server.json 里 Numen 条目的名字</div></div>
-    <div class="field"><label>companion_name</label><input type="text" id="companion_name" /><div class="hint">要驱动的同伴名或 id</div></div>
-  </div>
-  <div class="field"><label>mcp_url（可留空，读 mcp_server.json）</label><input type="text" id="mcp_url" placeholder="http://192.168.x.x:8765/mcp" /></div>
-  <div class="field"><label>mcp_auth_token（留空不改；填 __CLEAR__ 清除）</label><input type="password" id="mcp_auth_token" autocomplete="off" placeholder="留空保持不变" /><div class="hint" id="tokenHint"></div></div>
-  <div class="two">
-    <div class="field"><label>owner_qq（主人 QQ，注入用的会话）</label><input type="text" id="owner_qq" /></div>
-    <div class="field"><label>bot_self_id（机器人 QQ）</label><input type="text" id="bot_self_id" /></div>
-  </div>
-  <div class="two">
-    <div class="field"><label>platform_id</label><input type="text" id="platform_id" /></div>
-    <div class="field"><label>owner_mc_name（主人 MC 名，必填）</label><input type="text" id="owner_mc_name" placeholder="不填则游戏里的话一律不认" /></div>
-  </div>
-  <div class="two">
-    <div class="field"><label>self_mc_name（我自己在 MC 里的名字）</label><input type="text" id="self_mc_name" /></div>
-    <div class="field"><label>public_flush_seconds（公屏旁观投递间隔，0=关）</label><input type="number" id="public_flush_seconds" min="0" max="3600" /></div>
-  </div>
-  <div class="two">
-    <div class="field"><label>poll_wait_seconds（长轮询等待 1–50）</label><input type="number" id="poll_wait_seconds" min="1" max="50" /></div>
-    <div class="field"><label>backoff_seconds（断线重连间隔 1–60）</label><input type="number" id="backoff_seconds" min="1" max="60" /></div>
-  </div>
-  <div class="check"><input type="checkbox" id="chat_listen_enabled" /><label for="chat_listen_enabled">启用公屏监听（PC 端脚本 POST 到本机端口）</label></div>
-  <div class="two">
-    <div class="field"><label>chat_listen_host</label><input type="text" id="chat_listen_host" /></div>
-    <div class="field"><label>chat_listen_port（1024–65535）</label><input type="number" id="chat_listen_port" min="1024" max="65535" /></div>
-  </div>
-  <div class="field"><label>max_buffer（公屏旁观缓冲行数 1–200）</label><input type="number" id="max_buffer" min="1" max="200" /></div>
-  <div class="two">
-    <div class="field"><label>say_mode（回复怎么说进游戏）</label><select id="say_mode" style="width:100%;padding:8px 10px;font:inherit;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg)"><option value="command">command · /say 真公屏（所有人可见）</option><option value="tool">tool · Numen say（仅主人可见）</option></select><div class="hint">command 需要 OP 权限，Numen 的 command 权限为 ask 时会先问一次；失败自动回退 say。</div></div>
-  </div>
-  <div class="check"><input type="checkbox" id="mc_group_enabled" /><label for="mc_group_enabled">【实验性功能】启用 MC 群会话（公屏 / Numen 的话单独进一个群窗口，每条带发言人）</label> <span class="hint" style="display:inline">实验性功能，行为可能随版本调整</span></div>
-  <div class="field"><label>mc_group_id（MC 群会话的群号，本地标识，别填真实群号）</label><input type="text" id="mc_group_id" /><div class="hint">会话形如 &lt;平台&gt;:GroupMessage:&lt;这个值&gt;；游戏里来的话都进这里，看到的人是你、对照表里的好友、或者 mc:名字 的临时身份。</div></div>
-  <div class="field"><label>wake_interval_seconds（定时唤醒间隔秒，0 = 关）</label><input type="number" id="wake_interval_seconds" min="0" max="86400" /><div class="hint">每隔这么多秒唤醒一次（能看世界、能动手），但这一轮不回复、也不进公屏。</div></div>
-  <div class="check"><input type="checkbox" id="friend_bridge_enabled" /><label for="friend_bridge_enabled">启用 QQ 好友私聊接入（对照表里的 QQ 发来私聊，只在 QQ 里当对话回）</label></div>
-  <div class="check"><input type="checkbox" id="wake_swallow_reply" /><label for="wake_swallow_reply">定时唤醒那一轮吞掉回复（不发言）</label> <span class="hint" style="display:inline">关了就跟普通说话一样把回复说进游戏；混进玩家真话的轮次不会吞</span></div>
-  <div class="field"><label>wake_prompt（定时唤醒提示词，留空用内置默认）</label><textarea id="wake_prompt" rows="4" placeholder="留空 = 内置默认：定时唤醒：去做点什么。若之前已有命令或目标，则继续遵循。"></textarea><div class="hint">定时唤醒往里塞的那条消息正文；只在 wake_interval_seconds &gt; 0 时用到。</div></div>
-  <div class="field"><label>mc_scene_prompt（MC 群会话提示词，留空用内置默认）</label><textarea id="mc_scene_prompt" rows="6" placeholder="留空 = 内置的【Minecraft 现场】提示"></textarea><div class="hint">只注入 MC 群会话窗口的 system prompt，其他会话不受影响。保存后下一轮生效。</div></div>
-  <div class="field"><label>friend_bindings（好友对照表：一行一条，QQ号 = MC 名）</label><textarea id="friend_bindings" placeholder="123456789 = Steve"></textarea><div class="hint">对照表里的 QQ 发来私聊会以本人身份接入对话，只在 QQ 里回，不自动发到 MC 公屏；公屏里该玩家的发言也不会转回 QQ。一行一条，最多 20 条，默认留空。</div></div>
-  <div class="bar">
-    <button class="primary" id="saveBtn">保存并应用</button>
-    <button id="reloadBtn">重新读取</button>
-    <span class="msg" id="cfgMsg"></span>
-  </div>
-  <div class="note">保存会写入插件配置；公屏监听改端口/开关会立刻重启；MCP 地址/令牌改动会自动重连。</div>
-</div>
+    <div class="hero-actions">
+      <div class="live-pill" id="livePill" title="MCP 连接状态">
+        <span class="pulse-dot"></span>
+        <span id="liveText">正在同步状态…</span>
+      </div>
+      <button class="icon-btn" id="quickRefreshBtn" type="button" title="立即刷新状态与缓冲">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/>
+        </svg>
+        <span>刷新</span>
+      </button>
+      <button class="icon-btn" id="themeBtn" type="button" title="切换浅色 / 深色主题">
+        <svg id="themeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+        </svg>
+        <span id="themeLabel">深色</span>
+      </button>
+    </div>
+  </header>
 
-<div class="panel">
-  <h2>公屏缓冲（未递给我的旁观内容）</h2>
-  <div id="buffer" class="empty">—</div>
-</div>
+  <!-- HUD 核心状态卡片 -->
+  <section class="grid" id="cards" aria-label="运行状态概览"></section>
 
-<div class="panel">
-  <h2>最近动态</h2>
-  <div id="notes" class="empty">—</div>
+  <!-- 扩展模块快捷状态条 -->
+  <div class="feature-strip" id="featureStrip"></div>
+
+  <!-- 主工作区：左配置 / 右实时观测 -->
+  <div class="workspace">
+
+    <!-- 左栏：配置中心 -->
+    <section class="panel" id="cfgPanel">
+      <div class="panel-head">
+        <h2 class="panel-title">
+          <!-- 像素命令方块图标 -->
+          <svg viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect x="1" y="1" width="14" height="14" fill="#c27849"/>
+            <rect x="2" y="2" width="12" height="12" fill="#d68b59"/>
+            <rect x="4" y="4" width="8" height="8" fill="#3a2c26"/>
+            <rect x="5" y="5" width="6" height="6" fill="#524038"/>
+            <rect x="6" y="6" width="4" height="4" fill="#38bdf8"/>
+            <rect x="7" y="7" width="2" height="2" fill="#e0f2fe"/>
+          </svg>
+          <span>桥接配置</span>
+        </h2>
+        <span class="panel-sub">修改后点击保存即可热应用 · 支持 Ctrl+S</span>
+      </div>
+
+      <!-- 配置分组快速筛选 -->
+      <div class="tabs" role="tablist" aria-label="配置分类">
+        <button type="button" class="tab-btn active" data-tab="all">全部配置</button>
+        <button type="button" class="tab-btn" data-tab="conn">连接与身份</button>
+        <button type="button" class="tab-btn" data-tab="chat">公屏与传输</button>
+        <button type="button" class="tab-btn" data-tab="scene">群会话与唤醒</button>
+        <button type="button" class="tab-btn" data-tab="friend">好友互通</button>
+      </div>
+
+      <!-- 分组 1：连接与身份 -->
+      <div class="cfg-group" data-group="conn">
+        <div class="group-head">
+          <div class="group-title">
+            <svg viewBox="0 0 16 16" fill="none"><rect x="3" y="2" width="10" height="12" fill="#1e293b"/><rect x="5" y="4" width="6" height="8" fill="#38bdf8"/><rect x="6" y="5" width="4" height="6" fill="#a855f7"/><rect x="7" y="7" width="2" height="2" fill="#ffffff"/></svg>
+            <span>MCP 连接与身份绑定</span>
+          </div>
+          <span class="tag-pill tag-req">核心必配</span>
+        </div>
+
+        <div class="two">
+          <div class="field">
+            <div class="field-label-row"><label for="mcp_server_name">MCP 服务名</label><span class="key-code">mcp_server_name</span></div>
+            <input type="text" id="mcp_server_name" />
+            <div class="hint">data/mcp_server.json 里 Numen 条目的名字</div>
+          </div>
+          <div class="field">
+            <div class="field-label-row"><label for="companion_name">同伴名称</label><span class="key-code">companion_name</span></div>
+            <input type="text" id="companion_name" />
+            <div class="hint">要驱动的同伴名或 id</div>
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="field-label-row"><label for="mcp_url">MCP 地址（可留空，读 mcp_server.json）</label><span class="key-code">mcp_url</span></div>
+          <input type="text" id="mcp_url" placeholder="http://192.168.x.x:8765/mcp" />
+        </div>
+
+        <div class="field">
+          <div class="field-label-row"><label for="mcp_auth_token">鉴权令牌（留空不改；填 __CLEAR__ 清除）</label><span class="key-code">mcp_auth_token</span></div>
+          <div class="input-action-wrap">
+            <input type="password" id="mcp_auth_token" autocomplete="off" placeholder="留空保持不变" />
+            <button type="button" class="mini-btn" id="toggleTokenVis" title="显示或隐藏令牌">显示</button>
+            <button type="button" class="mini-btn danger" id="markClearToken" title="填入 __CLEAR__，保存后清除已存令牌">标记清除</button>
+          </div>
+          <div class="hint" id="tokenHint"></div>
+        </div>
+
+        <div class="two">
+          <div class="field">
+            <div class="field-label-row"><label for="owner_qq">主人 QQ（注入用的会话）</label><span class="key-code">owner_qq</span></div>
+            <input type="text" id="owner_qq" />
+          </div>
+          <div class="field">
+            <div class="field-label-row"><label for="bot_self_id">机器人 QQ</label><span class="key-code">bot_self_id</span></div>
+            <input type="text" id="bot_self_id" />
+          </div>
+        </div>
+
+        <div class="two">
+          <div class="field">
+            <div class="field-label-row"><label for="platform_id">平台 ID</label><span class="key-code">platform_id</span></div>
+            <input type="text" id="platform_id" />
+          </div>
+          <div class="field">
+            <div class="field-label-row"><label for="owner_mc_name">主人 MC 名 <span class="tag-pill tag-req">必填</span></label><span class="key-code">owner_mc_name</span></div>
+            <input type="text" id="owner_mc_name" placeholder="不填则游戏里的话一律不认" />
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="field-label-row"><label for="self_mc_name">我自己在 MC 里的名字</label><span class="key-code">self_mc_name</span></div>
+          <input type="text" id="self_mc_name" />
+        </div>
+      </div>
+
+      <!-- 分组 2：公屏监听与传输 -->
+      <div class="cfg-group" data-group="chat">
+        <div class="group-head">
+          <div class="group-title">
+            <svg viewBox="0 0 16 16" fill="none"><rect x="2" y="10" width="12" height="4" fill="#64748b"/><rect x="4" y="6" width="2" height="5" fill="#78350f"/><rect x="4" y="4" width="2" height="2" fill="#ef4444"/><rect x="10" y="6" width="2" height="5" fill="#78350f"/><rect x="10" y="4" width="2" height="2" fill="#ef4444"/><rect x="6" y="11" width="4" height="1" fill="#ef4444"/></svg>
+            <span>公屏监听与传输参数</span>
+          </div>
+        </div>
+
+        <label class="switch-card" for="chat_listen_enabled">
+          <div class="switch-info">
+            <div class="switch-title">启用公屏监听 <span class="key-code">chat_listen_enabled</span></div>
+            <div class="switch-desc">开启本地 HTTP 监听，接收 PC 端脚本 POST 推送的游戏公屏日志</div>
+          </div>
+          <span class="mc-switch">
+            <input type="checkbox" id="chat_listen_enabled" />
+            <span class="track"></span>
+          </span>
+        </label>
+
+        <div class="two">
+          <div class="field">
+            <div class="field-label-row"><label for="chat_listen_host">监听地址</label><span class="key-code">chat_listen_host</span></div>
+            <input type="text" id="chat_listen_host" />
+          </div>
+          <div class="field">
+            <div class="field-label-row"><label for="chat_listen_port">监听端口（1024–65535）</label><span class="key-code">chat_listen_port</span></div>
+            <input type="number" id="chat_listen_port" min="1024" max="65535" />
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="field-label-row"><label for="say_mode">回复怎么说进游戏</label><span class="key-code">say_mode</span></div>
+          <select id="say_mode">
+            <option value="command">command · /say 真公屏（所有人可见）</option>
+            <option value="tool">tool · Numen say（仅主人可见）</option>
+          </select>
+          <div class="hint">command 需要 OP 权限，Numen 的 command 权限为 ask 时会先问一次；失败自动回退 say。</div>
+        </div>
+
+        <div class="two">
+          <div class="field">
+            <div class="field-label-row"><label for="public_flush_seconds">公屏旁观投递间隔（0=关）</label><span class="key-code">public_flush_seconds</span></div>
+            <input type="number" id="public_flush_seconds" min="0" max="3600" />
+          </div>
+          <div class="field">
+            <div class="field-label-row"><label for="max_buffer">公屏旁观缓冲行数（1–200）</label><span class="key-code">max_buffer</span></div>
+            <input type="number" id="max_buffer" min="1" max="200" />
+          </div>
+        </div>
+
+        <div class="two">
+          <div class="field">
+            <div class="field-label-row"><label for="poll_wait_seconds">长轮询等待（1–50 秒）</label><span class="key-code">poll_wait_seconds</span></div>
+            <input type="number" id="poll_wait_seconds" min="1" max="50" />
+          </div>
+          <div class="field">
+            <div class="field-label-row"><label for="backoff_seconds">断线重连间隔（1–60 秒）</label><span class="key-code">backoff_seconds</span></div>
+            <input type="number" id="backoff_seconds" min="1" max="60" />
+          </div>
+        </div>
+      </div>
+
+      <!-- 分组 3：MC 群会话与定时唤醒 -->
+      <div class="cfg-group" data-group="scene">
+        <div class="group-head">
+          <div class="group-title">
+            <svg viewBox="0 0 16 16" fill="none"><rect x="3" y="3" width="10" height="10" fill="#f59e0b"/><rect x="4" y="4" width="8" height="8" fill="#1e293b"/><rect x="4" y="4" width="4" height="4" fill="#38bdf8"/><rect x="8" y="4" width="4" height="4" fill="#fbbf24"/><rect x="7" y="7" width="2" height="2" fill="#ffffff"/></svg>
+            <span>MC 专属群会话与定时唤醒</span>
+          </div>
+          <span class="tag-pill tag-exp">实验性特性</span>
+        </div>
+
+        <label class="switch-card" for="mc_group_enabled">
+          <div class="switch-info">
+            <div class="switch-title">
+              启用 MC 群会话
+              <span class="tag-pill tag-exp">实验性功能</span>
+              <span class="key-code">mc_group_enabled</span>
+            </div>
+            <div class="switch-desc">公屏 / Numen 的话单独进一个群窗口，每条带发言人；行为可能随版本调整</div>
+          </div>
+          <span class="mc-switch">
+            <input type="checkbox" id="mc_group_enabled" />
+            <span class="track"></span>
+          </span>
+        </label>
+
+        <div class="field">
+          <div class="field-label-row"><label for="mc_group_id">MC 群会话的群号（本地标识，别填真实群号）</label><span class="key-code">mc_group_id</span></div>
+          <input type="text" id="mc_group_id" />
+          <div class="hint">会话形如 &lt;平台&gt;:GroupMessage:&lt;这个值&gt;；游戏里来的话都进这里，看到的人是你、对照表里的好友、或者 mc:名字 的临时身份。</div>
+        </div>
+
+        <div class="field">
+          <div class="field-label-row">
+            <label for="mc_scene_prompt">MC 群会话提示词（留空用内置默认）</label>
+            <span class="key-code" id="scenePromptCount">mc_scene_prompt</span>
+          </div>
+          <textarea id="mc_scene_prompt" rows="5" placeholder="留空 = 内置的【Minecraft 现场】提示"></textarea>
+          <div class="hint">只注入 MC 群会话窗口的 system prompt，其他会话不受影响。保存后下一轮生效。</div>
+        </div>
+
+        <div class="field">
+          <div class="field-label-row"><label for="wake_interval_seconds">定时唤醒间隔秒（0 = 关）</label><span class="key-code">wake_interval_seconds</span></div>
+          <input type="number" id="wake_interval_seconds" min="0" max="86400" />
+          <div class="hint">每隔这么多秒唤醒一次（能看世界、能动手），但默认这一轮不回复、也不进公屏。</div>
+        </div>
+
+        <label class="switch-card" for="wake_swallow_reply">
+          <div class="switch-info">
+            <div class="switch-title">定时唤醒那一轮吞掉回复（不发言） <span class="key-code">wake_swallow_reply</span></div>
+            <div class="switch-desc">关了就跟普通说话一样把回复说进游戏；混进玩家真话的轮次不会吞</div>
+          </div>
+          <span class="mc-switch">
+            <input type="checkbox" id="wake_swallow_reply" />
+            <span class="track"></span>
+          </span>
+        </label>
+
+        <div class="field">
+          <div class="field-label-row">
+            <label for="wake_prompt">定时唤醒提示词（留空用内置默认）</label>
+            <span class="key-code" id="wakePromptCount">wake_prompt</span>
+          </div>
+          <textarea id="wake_prompt" rows="3" placeholder="留空 = 内置默认：定时唤醒：去做点什么。若之前已有命令或目标，则继续遵循。"></textarea>
+          <div class="hint">定时唤醒往里塞的那条消息正文；只在 wake_interval_seconds &gt; 0 时用到。</div>
+        </div>
+      </div>
+
+      <!-- 分组 4：好友互通 -->
+      <div class="cfg-group" data-group="friend">
+        <div class="group-head">
+          <div class="group-title">
+            <svg viewBox="0 0 16 16" fill="none"><rect x="4" y="2" width="8" height="12" fill="#10b981"/><rect x="5" y="3" width="6" height="10" fill="#34d399"/><rect x="6" y="4" width="2" height="4" fill="#a7f3d0"/><rect x="7" y="9" width="3" height="3" fill="#059669"/></svg>
+            <span>QQ 好友私聊接入与对照表</span>
+          </div>
+          <span class="tag-pill tag-count" id="bindingCountBadge">0 / 20 条</span>
+        </div>
+
+        <label class="switch-card" for="friend_bridge_enabled">
+          <div class="switch-info">
+            <div class="switch-title">启用 QQ 好友私聊接入 <span class="key-code">friend_bridge_enabled</span></div>
+            <div class="switch-desc">对照表里的 QQ 发来私聊，只在 QQ 里以本人身份当对话回</div>
+          </div>
+          <span class="mc-switch">
+            <input type="checkbox" id="friend_bridge_enabled" />
+            <span class="track"></span>
+          </span>
+        </label>
+
+        <div class="field">
+          <div class="field-label-row"><label for="friend_bindings">好友对照表（一行一条：QQ号 = MC 名）</label><span class="key-code">friend_bindings</span></div>
+          <textarea id="friend_bindings" rows="4" placeholder="123456789 = Steve"></textarea>
+          <div class="hint">对照表里的 QQ 发来私聊会以本人身份接入对话，只在 QQ 里回，不自动发到 MC 公屏；公屏里该玩家的发言也不会转回 QQ。一行一条，最多 20 条，默认留空。</div>
+        </div>
+      </div>
+
+      <!-- 吸底操作条 -->
+      <div class="action-dock">
+        <div class="bar">
+          <button type="button" class="btn primary" id="saveBtn">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+            <span>保存并应用</span>
+          </button>
+          <button type="button" class="btn" id="reloadBtn">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+            <span>重新读取</span>
+          </button>
+          <span class="dirty-flag" id="dirtyFlag">● 有未保存的修改</span>
+          <span class="msg" id="cfgMsg"></span>
+        </div>
+        <div class="note">保存会写入插件配置；公屏监听改端口/开关会立刻重启；MCP 地址/令牌改动会自动重连。</div>
+      </div>
+    </section>
+
+    <!-- 右栏：Minecraft 游戏聊天框风格监控台 -->
+    <aside class="monitor-col">
+      <section class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">
+            <!-- 像素箱子图标 -->
+            <svg viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <rect x="2" y="3" width="12" height="11" fill="#8b5a2b"/>
+              <rect x="3" y="4" width="10" height="9" fill="#b97a45"/>
+              <rect x="2" y="7" width="12" height="1" fill="#4a2e16"/>
+              <rect x="7" y="6" width="2" height="3" fill="#e2e8f0"/>
+            </svg>
+            <span>公屏缓冲</span>
+          </h2>
+          <span class="tag-pill tag-count" id="bufBadge">0 / —</span>
+        </div>
+        <div class="panel-sub" style="margin:-6px 0 10px;">未递给 AI 的旁观内容（公屏缓存队列）</div>
+        <div id="buffer" class="console-box buf-box"><div class="empty">（空）</div></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">
+            <!-- 像素书与羽毛笔 / 信号图标 -->
+            <svg viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <rect x="3" y="2" width="10" height="12" fill="#334155"/>
+              <rect x="4" y="3" width="8" height="10" fill="#1e293b"/>
+              <rect x="5" y="5" width="6" height="1" fill="#38bdf8"/>
+              <rect x="5" y="7" width="4" height="1" fill="#34d399"/>
+              <rect x="5" y="9" width="5" height="1" fill="#c084fc"/>
+            </svg>
+            <span>最近动态</span>
+          </h2>
+          <div class="filter-pills" id="noteFilters">
+            <button type="button" class="fpill active" data-nf="all">全部</button>
+            <button type="button" class="fpill" data-nf="chat">对话</button>
+            <button type="button" class="fpill" data-nf="sys">系统</button>
+          </div>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin:-6px 0 10px;">
+          <span class="panel-sub">最新事件置顶显示（最多保留 30 条）</span>
+          <span class="sync-tag"><span class="sync-dot"></span><span id="lastSyncText">5s 自动刷新</span></span>
+        </div>
+        <div id="notes" class="console-box log-box"><div class="empty">还没有动态</div></div>
+      </section>
+    </aside>
+
+  </div>
 </div>
 
 <script>
@@ -114,10 +1306,37 @@ const PLUGIN = "astrbot_plugin_mc_numen_bridge";
 const $ = (id) => document.getElementById(id);
 const bridge = () => window.AstrBotPluginPage || window.AstrBotPluginView || null;
 
-function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => (
+    { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
+  ));
+}
 
-/* 优先走 AstrBot 的页面桥（iframe 里同源 cookie 拿不到，直接用 fetch 会 Failed to fetch）；
-   没有桥时退回 /api/plug 原生接口。 */
+/* ---- 主题切换（默认跟随系统，支持手动切换并记忆） ---- */
+const THEME_KEY = "mc_numen_bridge_theme";
+function applyTheme(theme) {
+  document.documentElement.setAttribute("data-theme", theme);
+  const isDark = theme === "dark";
+  $("themeLabel").textContent = isDark ? "浅色" : "深色";
+  $("themeIcon").innerHTML = isDark
+    ? '<circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>'
+    : '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>';
+}
+(function initTheme() {
+  let saved = null;
+  try { saved = localStorage.getItem(THEME_KEY); } catch (e) {}
+  if (saved !== "dark" && saved !== "light") {
+    saved = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+  applyTheme(saved);
+})();
+$("themeBtn").addEventListener("click", () => {
+  const cur = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+  applyTheme(cur);
+  try { localStorage.setItem(THEME_KEY, cur); } catch (e) {}
+});
+
+/* ---- 优先走 AstrBot 页面桥，没有桥时退回 /api/plug 原生接口 ---- */
 function withTimeout(promise, ms) {
   return Promise.race([
     promise,
@@ -157,12 +1376,58 @@ async function apiPost(route, body) {
   return j && j.data !== undefined ? j.data : j;
 }
 
-const STR_KEYS = ["say_mode","mc_group_id","mc_scene_prompt","wake_prompt","mcp_server_name","companion_name","mcp_url","owner_qq","bot_self_id","platform_id","owner_mc_name","self_mc_name","chat_listen_host"];
-const INT_KEYS = ["public_flush_seconds","poll_wait_seconds","backoff_seconds","chat_listen_port","max_buffer","wake_interval_seconds"];
+/* ---- 像素风小图标集（内联零依赖） ---- */
+const ICONS = {
+  portal: '<svg class="card-ico" viewBox="0 0 16 16" fill="none"><rect x="3" y="1" width="10" height="14" fill="#312e81"/><rect x="5" y="3" width="6" height="10" fill="#a855f7"/><rect x="6" y="5" width="4" height="6" fill="#38bdf8"/></svg>',
+  allay:  '<svg class="card-ico" viewBox="0 0 16 16" fill="none"><rect x="4" y="3" width="8" height="7" fill="#38bdf8"/><rect x="5" y="5" width="2" height="2" fill="#0f172a"/><rect x="9" y="5" width="2" height="2" fill="#0f172a"/><rect x="2" y="6" width="2" height="4" fill="#7dd3fc"/><rect x="12" y="6" width="2" height="4" fill="#7dd3fc"/><rect x="6" y="10" width="4" height="3" fill="#0ea5e9"/></svg>',
+  steve:  '<svg class="card-ico" viewBox="0 0 16 16" fill="none"><rect x="2" y="2" width="12" height="12" fill="#d9a066"/><rect x="2" y="2" width="12" height="4" fill="#4a3123"/><rect x="4" y="7" width="3" height="2" fill="#ffffff"/><rect x="5" y="7" width="2" height="2" fill="#4f46e5"/><rect x="9" y="7" width="3" height="2" fill="#ffffff"/><rect x="9" y="7" width="2" height="2" fill="#4f46e5"/><rect x="6" y="10" width="4" height="2" fill="#7c4a21"/></svg>',
+  redst:  '<svg class="card-ico" viewBox="0 0 16 16" fill="none"><rect x="2" y="11" width="12" height="3" fill="#64748b"/><rect x="4" y="5" width="2" height="6" fill="#78350f"/><rect x="4" y="3" width="2" height="2" fill="#ef4444"/><rect x="10" y="5" width="2" height="6" fill="#78350f"/><rect x="10" y="3" width="2" height="2" fill="#ef4444"/><rect x="6" y="12" width="4" height="1" fill="#ef4444"/></svg>',
+  chest:  '<svg class="card-ico" viewBox="0 0 16 16" fill="none"><rect x="2" y="3" width="12" height="11" fill="#8b5a2b"/><rect x="3" y="4" width="10" height="9" fill="#c0844a"/><rect x="2" y="7" width="12" height="1" fill="#4a2e16"/><rect x="7" y="6" width="2" height="3" fill="#e2e8f0"/></svg>',
+  clock:  '<svg class="card-ico" viewBox="0 0 16 16" fill="none"><rect x="3" y="3" width="10" height="10" fill="#f59e0b"/><rect x="4" y="4" width="8" height="8" fill="#1e293b"/><rect x="4" y="4" width="4" height="4" fill="#38bdf8"/><rect x="8" y="4" width="4" height="4" fill="#fbbf24"/><rect x="7" y="7" width="2" height="2" fill="#ffffff"/></svg>',
+  signal: '<svg class="card-ico" viewBox="0 0 16 16" fill="none"><rect x="2" y="10" width="2" height="4" fill="#34d399"/><rect x="6" y="7" width="2" height="7" fill="#34d399"/><rect x="10" y="4" width="2" height="10" fill="#38bdf8"/><rect x="13" y="2" width="2" height="12" fill="#a855f7"/></svg>',
+  gem:    '<svg class="card-ico" viewBox="0 0 16 16" fill="none"><rect x="5" y="2" width="6" height="12" fill="#10b981"/><rect x="4" y="4" width="8" height="8" fill="#34d399"/><rect x="6" y="4" width="2" height="4" fill="#a7f3d0"/></svg>',
+};
+
+const STR_KEYS = [
+  "say_mode","mc_group_id","mc_scene_prompt","wake_prompt",
+  "mcp_server_name","companion_name","mcp_url","owner_qq",
+  "bot_self_id","platform_id","owner_mc_name","self_mc_name","chat_listen_host"
+];
+const INT_KEYS = [
+  "public_flush_seconds","poll_wait_seconds","backoff_seconds",
+  "chat_listen_port","max_buffer","wake_interval_seconds"
+];
+
+let isDirty = false;
+let latestNotes = [];
+let noteFilter = "all";
+
+function setDirty(v) {
+  isDirty = !!v;
+  $("dirtyFlag").classList.toggle("show", isDirty);
+}
+
+function updateHelperCounters() {
+  const lines = $("friend_bindings").value
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith("#"));
+  $("bindingCountBadge").textContent = `${lines.length} / 20 条`;
+  const sp = $("mc_scene_prompt").value.length;
+  $("scenePromptCount").textContent = sp > 0 ? `${sp} / 2000 字` : "mc_scene_prompt";
+  const wp = $("wake_prompt").value.length;
+  $("wakePromptCount").textContent = wp > 0 ? `${wp} / 2000 字` : "wake_prompt";
+}
 
 function fillForm(c) {
-  for (const k of STR_KEYS) { const el = $(k); if (el) el.value = c[k] == null ? "" : c[k]; }
-  for (const k of INT_KEYS) $(k).value = c[k] == null ? 0 : c[k];
+  for (const k of STR_KEYS) {
+    const el = $(k);
+    if (el) el.value = c[k] == null ? "" : c[k];
+  }
+  for (const k of INT_KEYS) {
+    const el = $(k);
+    if (el) el.value = c[k] == null ? 0 : c[k];
+  }
   $("chat_listen_enabled").checked = !!c.chat_listen_enabled;
   $("mc_group_enabled").checked = !!c.mc_group_enabled;
   $("friend_bridge_enabled").checked = !!c.friend_bridge_enabled;
@@ -172,31 +1437,122 @@ function fillForm(c) {
   $("tokenHint").textContent = c.mcp_auth_token_set
     ? "当前：已在配置里设置了令牌（留空保持不变）"
     : (c.mcp_auth_token_from_file ? "当前：使用 mcp_server.json 里的令牌" : "当前：未设置令牌");
+  updateHelperCounters();
+  setDirty(false);
 }
 
-function card(k, v, dot) {
-  const d = dot ? `<span class="dot ${dot.cls}"></span>` : "";
-  return `<div class="card"><div class="k">${esc(k)}</div><div class="v">${d}${esc(v)}</div></div>`;
+function card(k, v, opts) {
+  opts = opts || {};
+  const d = opts.dot ? `<span class="dot ${opts.dot.cls}"></span>` : "";
+  const ico = opts.icon ? ICONS[opts.icon] : "";
+  const meta = opts.meta ? `<div class="meta" title="${esc(opts.meta)}">${esc(opts.meta)}</div>` : "";
+  const extra = opts.extraHtml || "";
+  return `<div class="card"><div class="card-top"><div class="k">${esc(k)}</div>${ico}</div><div class="v">${d}<span>${esc(v)}</span></div>${meta}${extra}</div>`;
+}
+
+function renderXpBar(cur, max) {
+  const ratio = max > 0 ? Math.min(1, Math.max(0, cur / max)) : 0;
+  const filled = Math.round(ratio * 10);
+  const lvl = ratio >= 0.85 ? "high" : (ratio >= 0.55 ? "mid" : "");
+  let html = '<div class="xp-bar" aria-hidden="true">';
+  for (let i = 0; i < 10; i++) {
+    html += `<span class="xp-seg${i < filled ? " on " + lvl : ""}"></span>`;
+  }
+  return html + "</div>";
 }
 
 function renderStatus(s) {
+  $("verBadge").textContent = s.version ? `v${s.version}` : "v—";
+  const pill = $("livePill");
+  pill.className = "live-pill " + (s.connected ? "online" : "offline");
+  $("liveText").textContent = s.connected ? "MCP 已连接" : "MCP 未连接";
+  pill.title = s.mcp_url ? `MCP: ${s.mcp_url}` : "未配置 MCP 地址";
+
+  const bufCur = Number(s.buffer_count) || 0;
+  const bufMax = Number(s.max_buffer) || 0;
+  $("bufBadge").textContent = `${bufCur} / ${bufMax || "—"}`;
+
   $("cards").innerHTML = [
-    card("MCP 连接", s.connected ? "已连接" : "未连接", { cls: s.connected ? "ok" : "bad" }),
-    card("同伴", s.companion || "—"),
-    card("主人 MC 名", s.owner_mc_name || "未填（谁都不认）", { cls: s.owner_mc_name ? "ok" : "bad" }),
-    card("公屏监听", s.chat_listen_enabled ? `开 · ${s.chat_listen_host}:${s.chat_listen_port}` : "关", { cls: s.chat_listen_enabled ? "ok" : "bad" }),
-    card("缓冲", `${s.buffer_count} / ${s.max_buffer}`),
-    card("旁观投递", s.public_flush_seconds > 0 ? `每 ${s.public_flush_seconds}s` : "关（随主人说话带）"),
-    card("轮询等待", `${s.poll_wait_seconds}s`),
-    card("版本", s.version || "—"),
+    card("MCP 连接", s.connected ? "已连接" : "未连接", {
+      dot: { cls: s.connected ? "ok" : "bad" },
+      icon: "portal",
+      meta: s.mcp_url || "读 mcp_server.json",
+    }),
+    card("驱动同伴", s.companion || "—", {
+      icon: "allay",
+      meta: s.self_mc_name ? `MC 名: ${s.self_mc_name}` : "未设自身 MC 名",
+    }),
+    card("主人 MC 名", s.owner_mc_name || "未填（谁都不认）", {
+      dot: { cls: s.owner_mc_name ? "ok" : "bad" },
+      icon: "steve",
+      meta: s.owner_mc_name ? "已识别主人发言" : "请在下方配置必填项",
+    }),
+    card("公屏监听", s.chat_listen_enabled ? "运行中" : "已关闭", {
+      dot: { cls: s.chat_listen_enabled ? "ok" : "bad" },
+      icon: "redst",
+      meta: s.chat_listen_enabled ? `${s.chat_listen_host}:${s.chat_listen_port}` : "PC 脚本推送未启用",
+    }),
+    card("公屏缓冲", `${bufCur} / ${bufMax}`, {
+      icon: "chest",
+      extraHtml: renderXpBar(bufCur, bufMax),
+    }),
+    card("旁观投递", s.public_flush_seconds > 0 ? `每 ${s.public_flush_seconds}s` : "随主人说话带", {
+      icon: "clock",
+      meta: s.public_flush_seconds > 0 ? "定时汇总投递" : "自动定时投递已关",
+    }),
+    card("轮询等待", `${s.poll_wait_seconds}s`, {
+      icon: "signal",
+      meta: "MCP 长轮询超时",
+    }),
+    card("插件版本", s.version || "—", {
+      icon: "gem",
+      meta: "MC 星灵桥 · Numen",
+    }),
   ].join("");
+
+  // 扩展特性快捷状态条
+  const chips = [];
+  if (s.mc_group_enabled) {
+    chips.push(`<span class="chip active-purple">◆ MC 群会话：<strong>开</strong>（${esc(s.mc_group_id || "mc")}）</span>`);
+  } else {
+    chips.push(`<span class="chip">◆ MC 群会话：<strong>关</strong>（走私聊通道）</span>`);
+  }
+  if (Number(s.wake_interval_seconds) > 0) {
+    chips.push(`<span class="chip active-gold">⏱ 定时唤醒：<strong>每 ${esc(s.wake_interval_seconds)}s</strong></span>`);
+  } else {
+    chips.push(`<span class="chip">⏱ 定时唤醒：<strong>关</strong></span>`);
+  }
+  const fCount = Number(s.friend_binding_count) || 0;
+  if (s.friend_bridge_enabled) {
+    chips.push(`<span class="chip active-emerald">✦ 好友互通：<strong>开</strong>（${fCount} 人）</span>`);
+  } else {
+    chips.push(`<span class="chip">✦ 好友互通：<strong>关</strong>${fCount > 0 ? `（已录 ${fCount} 人）` : ""}</span>`);
+  }
+  $("featureStrip").innerHTML = chips.join("");
+
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, "0");
+  const mm = String(now.getMinutes()).padStart(2, "0");
+  const ss = String(now.getSeconds()).padStart(2, "0");
+  $("lastSyncText").textContent = `${hh}:${mm}:${ss} 同步`;
 }
 
+const CHAT_KINDS = new Set(["query", "say", "group", "friend", "buffer", "flush", "inject"]);
 function renderNotes(notes) {
-  const n = (notes || []).slice().reverse();
+  latestNotes = Array.isArray(notes) ? notes : [];
+  let n = latestNotes.slice().reverse();
+  if (noteFilter === "chat") {
+    n = n.filter((x) => CHAT_KINDS.has(String(x.kind || "")));
+  } else if (noteFilter === "sys") {
+    n = n.filter((x) => !CHAT_KINDS.has(String(x.kind || "")));
+  }
   $("notes").innerHTML = n.length
-    ? n.map((x) => `<div class="row"><span class="t">${esc(x.at)}</span><span class="k2">${esc(x.kind)}</span><span class="x">${esc(x.text)}</span></div>`).join("")
-    : '<div class="empty">还没有动态</div>';
+    ? n.map((x) => {
+        const k = String(x.kind || "");
+        const safeK = k.replace(/[^a-z0-9_-]/gi, "");
+        return `<div class="row"><span class="t">${esc(x.at)}</span><span class="k2 k-${safeK}">${esc(k)}</span><span class="x">${esc(x.text)}</span></div>`;
+      }).join("")
+    : `<div class="empty">${latestNotes.length ? "当前筛选下没有记录" : "还没有动态"}</div>`;
 }
 
 async function refreshStatus() {
@@ -208,11 +1564,13 @@ async function refreshStatus() {
       const b = await apiGet("buffer");
       const lines = (b && b.buffer) || [];
       $("buffer").innerHTML = lines.length
-        ? lines.map((x) => `<div class="row"><span class="x">${esc(x)}</span></div>`).join("")
+        ? lines.map((x, idx) => `<div class="row"><span class="buf-line-idx">#${idx + 1}</span><span class="x">${esc(x)}</span></div>`).join("")
         : '<div class="empty">（空）</div>';
     } catch (e) {}
   } catch (e) {
-    $("cards").innerHTML = `<div class="card"><div class="k">状态读取失败</div><div class="v">${esc(e && e.message ? e.message : e)}</div></div>`;
+    $("livePill").className = "live-pill offline";
+    $("liveText").textContent = "状态读取失败";
+    $("cards").innerHTML = `<div class="card"><div class="card-top"><div class="k">状态读取失败</div>${ICONS.redst}</div><div class="v"><span class="dot bad"></span><span>${esc(e && e.message ? e.message : e)}</span></div></div>`;
   }
 }
 
@@ -229,8 +1587,14 @@ async function reloadConfig() {
 async function saveConfig() {
   const msg = $("cfgMsg");
   const body = {};
-  for (const k of STR_KEYS) { const el = $(k); if (el) body[k] = el.value.trim(); }
-  for (const k of INT_KEYS) { const v = Number($(k).value); body[k] = Number.isFinite(v) ? Math.round(v) : 0; }
+  for (const k of STR_KEYS) {
+    const el = $(k);
+    if (el) body[k] = el.value.trim();
+  }
+  for (const k of INT_KEYS) {
+    const v = Number($(k).value);
+    body[k] = Number.isFinite(v) ? Math.round(v) : 0;
+  }
   body.chat_listen_enabled = $("chat_listen_enabled").checked;
   body.mc_group_enabled = $("mc_group_enabled").checked;
   body.friend_bridge_enabled = $("friend_bridge_enabled").checked;
@@ -238,14 +1602,17 @@ async function saveConfig() {
   body.friend_bindings = $("friend_bindings").value;
   const token = $("mcp_auth_token").value.trim();
   if (token) body.mcp_auth_token = token;
+
   $("saveBtn").disabled = true;
-  msg.className = "msg"; msg.textContent = "保存中…";
+  msg.className = "msg";
+  msg.textContent = "保存中…";
   try {
     const res = await apiPost("config", body);
     if (res && res.ok === false) throw new Error(res.error || "保存失败");
     msg.className = "msg good";
     msg.textContent = "已保存" + (res && res.notes && res.notes.length ? "：" + res.notes.join("；") : "");
     if (res && res.config) fillForm(res.config);
+    else setDirty(false);
     if (res && res.status) renderStatus(res.status);
     setTimeout(refreshStatus, 1500);
   } catch (e) {
@@ -256,11 +1623,105 @@ async function saveConfig() {
   }
 }
 
+/* ---- 交互事件绑定 ---- */
 $("saveBtn").addEventListener("click", saveConfig);
-$("reloadBtn").addEventListener("click", () => { reloadConfig(); refreshStatus(); });
+$("reloadBtn").addEventListener("click", () => {
+  $("cfgMsg").textContent = "";
+  reloadConfig();
+  refreshStatus();
+});
+$("quickRefreshBtn").addEventListener("click", async () => {
+  const btn = $("quickRefreshBtn");
+  btn.classList.add("spinning");
+  await refreshStatus();
+  setTimeout(() => btn.classList.remove("spinning"), 420);
+});
+
+// 配置分组筛选 Tab
+document.querySelectorAll(".tab-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const target = btn.getAttribute("data-tab");
+    document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b === btn));
+    document.querySelectorAll(".cfg-group").forEach((g) => {
+      g.classList.toggle("hidden", target !== "all" && g.getAttribute("data-group") !== target);
+    });
+  });
+});
+
+// 动态日志筛选
+document.querySelectorAll("#noteFilters .fpill").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    noteFilter = btn.getAttribute("data-nf") || "all";
+    document.querySelectorAll("#noteFilters .fpill").forEach((b) => b.classList.toggle("active", b === btn));
+    renderNotes(latestNotes);
+  });
+});
+
+// 令牌显示/隐藏 & 一键标记清除
+$("toggleTokenVis").addEventListener("click", () => {
+  const inp = $("mcp_auth_token");
+  const show = inp.type === "password";
+  inp.type = show ? "text" : "password";
+  $("toggleTokenVis").textContent = show ? "隐藏" : "显示";
+});
+$("markClearToken").addEventListener("click", () => {
+  const inp = $("mcp_auth_token");
+  inp.type = "text";
+  $("toggleTokenVis").textContent = "隐藏";
+  inp.value = "__CLEAR__";
+  setDirty(true);
+  inp.focus();
+});
+
+// 表单脏状态 & 实时计数监听
+$("cfgPanel").addEventListener("input", () => {
+  setDirty(true);
+  updateHelperCounters();
+});
+$("cfgPanel").addEventListener("change", () => {
+  setDirty(true);
+  updateHelperCounters();
+});
+
+// Ctrl+S / Cmd+S 快捷保存
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+    e.preventDefault();
+    if (!$("saveBtn").disabled) saveConfig();
+  }
+});
+
 reloadConfig();
 refreshStatus();
-setInterval(refreshStatus, 5000);
+
+/* 状态轮询：页面不可见（切标签 / 最小化 / 手机切后台）时暂停，
+   回来时立刻补一次再继续，免得在后台空转请求。 */
+let statusTimer = null;
+const POLL_MS = 5000;
+const syncLabel = () => $("lastSyncText");
+function startStatusPolling() {
+  if (statusTimer === null) statusTimer = setInterval(refreshStatus, POLL_MS);
+}
+function stopStatusPolling() {
+  if (statusTimer !== null) {
+    clearInterval(statusTimer);
+    statusTimer = null;
+  }
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    stopStatusPolling();
+    if (syncLabel()) syncLabel().textContent = "页面不可见，已暂停刷新";
+  } else {
+    refreshStatus();
+    startStatusPolling();
+    if (syncLabel()) syncLabel().textContent = `${POLL_MS / 1000}s 自动刷新`;
+  }
+});
+window.addEventListener("pagehide", stopStatusPolling);
+window.addEventListener("pageshow", () => { refreshStatus(); startStatusPolling(); });
+if (!document.hidden) startStatusPolling();
+else if (syncLabel()) syncLabel().textContent = "页面不可见，已暂停刷新";
 </script>
 </body>
 </html>
