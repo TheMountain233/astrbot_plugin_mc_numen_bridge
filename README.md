@@ -33,7 +33,7 @@ MIT，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.json` 里有令牌�
 
 - **MCP 长轮询**：后台持续向 Numen MCP 服务器调用 `get_events`，把游戏里主人对同伴说的话变成一条 AstrBot 消息（`message_id` 以 `mc-` 开头）。
 - **MC 群会话（【实验性功能】，默认关）**：打开 `mc_group_enabled` 后，游戏里的话单独进一个群窗口（`<平台>:GroupMessage:<mc_group_id>`，群号默认 `mc`，只是个本地标识），不再混进 QQ 私聊。每条都带发言人身份：主人是主人的 QQ，`friend_bindings` 对照表里的好友用他的 QQ，认不出的用 `mc:名字`，系统行是 `mc:server`。注入时同时设 `is_wake` 与 `is_at_or_wake_command`（当成被点名），每次必醒；醒了回不回还是按当时语境判断。属于实验性功能，行为可能随版本调整；这个假群没有真实的 OneBot 信封，陪伴插件那类按原生群校验的模块会把它挡掉。关着时退回旧做法：当主人的假私聊塞进私聊窗口，旁观那批仍按 `public_flush_seconds` 攒着送。
-- **定时唤醒（可选）**：`wake_interval_seconds > 0` 时，每隔这么久往会话里注入一条唤醒消息（内容可用 `wake_prompt` 自定义）。这一轮会正常跑起来（能看、能用工具），回复是否发出去由 `wake_swallow_reply` 决定（默认吞掉，不进公屏也不回 QQ）；这一轮里若混进了玩家的真话（被防抖并到一起），则不吞、照常回复。
+- **定时唤醒（可选）**：`wake_interval_seconds > 0` 时，每隔这么久往会话里注入一条唤醒消息（内容可用 `wake_prompt` 自定义）。这一轮会正常跑起来（能看、能用工具），回复是否发出去由 `wake_swallow_reply` 决定（【实验性功能】，默认关＝照常说进游戏）；这一轮里若混进了玩家的真话（被防抖并到一起），则不吞、照常回复。
 - **现场提示词**：MC 群窗口的每轮请求都会往 system prompt 里追加一段「【Minecraft 现场】」提示（说明消息来自 MC 桥接、`mc:server` 是系统行、工具结果会回到窗口），可用 `mc_scene_prompt` 整段替换。
 - **回复原路返回**：经 `on_decorating_result` 截下回复文本，默认用 `/say` 说回游戏公屏（`say_mode=command`，失败自动回退 Numen `say`），不往 QQ 发。
 - **公屏监听（可关）**：开一个 HTTP 端口，收 PC 端脚本推来的公屏行。群会话模式下每条实时进群、带发言人（不攒批）；关掉群会话时退化为旧的旁观缓冲：别人的话和系统消息先攒着，主人开口时一起带上，或按间隔单独投递。自己 `/say` 出去的行按 `[名字] 内容` 识别并丢弃，不会自己捡回来。
@@ -130,7 +130,7 @@ MIT，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.json` 里有令牌�
 | `public_flush_seconds` | int | `30` | 大于 0 时每隔这么久把旁观内容单独投递一次；`0` 关闭，只在主人说话时附带 |
 | `wake_interval_seconds` | int | `0` | 定时唤醒间隔（秒）；`0` 关闭。大于 0 时每隔这么久注入一条唤醒消息，这一轮的回复会被吞掉（不进公屏、不回 QQ） |
 | `wake_prompt` | string | 空 | 定时唤醒注入的消息正文；留空用内置默认「定时唤醒：去做点什么。若之前已有命令或目标，则继续遵循。」 |
-| `wake_swallow_reply` | bool | `true` | 定时唤醒那一轮是否吞掉回复：开=不发出去（只是醒着动一动）；关=跟普通说话一样把回复说进游戏。该轮混进玩家真话时不吞 |
+| `wake_swallow_reply` | bool | `false` | 【实验性功能】定时唤醒那一轮是否吞掉回复：开=不发出去（只是醒着动一动）；关=跟普通说话一样把回复说进游戏。该轮混进玩家真话时不吞 |
 | `mc_scene_prompt` | string | 空 | MC 群窗口每轮请求追加的 system prompt 提示词；留空用内置的【Minecraft 现场】提示 |
 
 > 提示：`public_flush_seconds > 0` 会周期性触发模型调用，注意花费；这一条只在关掉 `mc_group_enabled` 后的旁观缓冲模式里起作用，群会话模式下公屏每条都直接进群。

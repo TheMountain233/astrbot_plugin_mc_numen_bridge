@@ -6,7 +6,7 @@ import re
 
 PLUGIN_NAME = "astrbot_plugin_mc_numen_bridge"
 
-PLUGIN_VERSION = "0.6.1"
+PLUGIN_VERSION = "0.6.2"
 
 _NUMEN_TOOL_SKIP = ("get_events", "say")
 
@@ -36,7 +36,7 @@ DEFAULTS = {
     # 定时唤醒：>0 时每隔这么多秒往会话里塞一条唤醒（不触发回复），0 = 关
     "wake_interval_seconds": 0,
     "wake_prompt": "",
-    "wake_swallow_reply": True,
+    "wake_swallow_reply": False,
     "mc_scene_prompt": "",
 }
 

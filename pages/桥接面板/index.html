@@ -1186,7 +1186,7 @@
 
         <label class="switch-card" for="wake_swallow_reply">
           <div class="switch-info">
-            <div class="switch-title">定时唤醒那一轮吞掉回复（不发言） <span class="key-code">wake_swallow_reply</span></div>
+            <div class="switch-title">【实验性功能】定时唤醒那一轮吞掉回复（不发言） <span class="key-code">wake_swallow_reply</span></div>
             <div class="switch-desc">关了就跟普通说话一样把回复说进游戏；混进玩家真话的轮次不会吞</div>
           </div>
           <span class="mc-switch">
@@ -1200,7 +1200,7 @@
             <label for="wake_prompt">定时唤醒提示词（留空用内置默认）</label>
             <span class="key-code" id="wakePromptCount">wake_prompt</span>
           </div>
-          <textarea id="wake_prompt" rows="3" placeholder="留空 = 内置默认：定时唤醒：去做点什么。若之前已有命令或目标，则继续遵循。"></textarea>
+          <textarea id="wake_prompt" rows="3" placeholder="留空 = 内置默认：定时唤醒：去做点什么，不要干杵着。若之前已有命令或目标，则继续遵循。"></textarea>
           <div class="hint">定时唤醒往里塞的那条消息正文；只在 wake_interval_seconds &gt; 0 时用到。</div>
         </div>
       </div>
@@ -1431,7 +1431,7 @@ function fillForm(c) {
   $("chat_listen_enabled").checked = !!c.chat_listen_enabled;
   $("mc_group_enabled").checked = !!c.mc_group_enabled;
   $("friend_bridge_enabled").checked = !!c.friend_bridge_enabled;
-  $("wake_swallow_reply").checked = c.wake_swallow_reply !== false;
+  $("wake_swallow_reply").checked = !!c.wake_swallow_reply;
   $("friend_bindings").value = c.friend_bindings || "";
   $("mcp_auth_token").value = "";
   $("tokenHint").textContent = c.mcp_auth_token_set
