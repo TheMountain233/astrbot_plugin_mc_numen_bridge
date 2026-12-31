@@ -6,7 +6,7 @@ import re
 
 PLUGIN_NAME = "astrbot_plugin_mc_numen_bridge"
 
-PLUGIN_VERSION = "0.6.0"
+PLUGIN_VERSION = "0.6.1"
 
 _NUMEN_TOOL_SKIP = ("get_events", "say")
 

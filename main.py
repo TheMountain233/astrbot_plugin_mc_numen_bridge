@@ -22,6 +22,7 @@ from pathlib import Path
 import aiohttp
 
 from astrbot.api import logger
+from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.star import Context, Star, register
 from astrbot.core.agent.tool import FunctionTool
 from astrbot.core.utils.astrbot_path import get_astrbot_data_path
@@ -128,6 +129,22 @@ class McBridge(McpMixin, ChatListenerMixin, InjectMixin, PanelApiMixin, Star):
         if isinstance(value, str):
             return value.strip().lower() in ("1", "true", "yes", "on", "开", "启用")
         return bool(value)
+
+    # ---- 事件钩子（必须留在入口模块：AstrBot 按 handler_module_path 找插件注册表） ----
+    @filter.on_llm_request()
+    async def on_mc_llm_request(self, event, req):
+        """MC 群窗口的请求：往 system prompt 里加一段现场提示。"""
+        return await self._on_llm_request_impl(event, req)
+
+    @filter.on_decorating_result(priority=-1000)
+    async def _forward_to_game(self, event: AstrMessageEvent):
+        """回复说回游戏 / 定时唤醒吞回复。"""
+        return await self._forward_to_game_impl(event)
+
+    @filter.event_message_type(filter.EventMessageType.PRIVATE_MESSAGE, priority=-100)
+    async def _friend_qq_to_mc(self, event: AstrMessageEvent):
+        """对照表里的 QQ 好友发私聊：只记一笔，交给正常对话管线在 QQ 里回。"""
+        return await self._friend_qq_to_mc_impl(event)
 
     @staticmethod
     def _parse_bindings(raw) -> list[dict]:

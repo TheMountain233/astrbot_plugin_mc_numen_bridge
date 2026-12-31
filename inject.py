@@ -34,8 +34,7 @@ from .constants import (
 
 class InjectMixin:
 
-    @filter.on_llm_request()
-    async def on_mc_llm_request(self, event, req):
+    async def _on_llm_request_impl(self, event, req):
         """MC 群窗口的请求：往 system prompt 里加一段现场提示。"""
         try:
             if not self._bool("mc_group_enabled"):
@@ -163,8 +162,7 @@ class InjectMixin:
         logger.info("[mc_numen_bridge] 公屏已转发给 QQ %s len=%d", qq, len(text))
         return True
 
-    @filter.event_message_type(filter.EventMessageType.PRIVATE_MESSAGE, priority=-100)
-    async def _friend_qq_to_mc(self, event: AstrMessageEvent):
+    async def _friend_qq_to_mc_impl(self, event: AstrMessageEvent):
         """对照表里的 QQ 好友发私聊：只记一笔，交给正常对话管线在 QQ 里回。
 
         不念到 MC 公屏，也不再额外注入一遍（否则同一句话会被处理两次）。
@@ -210,8 +208,7 @@ class InjectMixin:
         except Exception:
             return False
 
-    @filter.on_decorating_result(priority=-1000)
-    async def _forward_to_game(self, event: AstrMessageEvent):
+    async def _forward_to_game_impl(self, event: AstrMessageEvent):
         if not event.get_extra("mc_bridge"):
             return
         # 只回从游戏里来的话：QQ 里发的话不该被念进公屏。

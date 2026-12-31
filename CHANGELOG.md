@@ -1,5 +1,9 @@
 # 更新日志
 
+## 0.6.1 — 2027-01-01
+
+- 修复 0.6.0 拆分后事件钩子失效：`@filter` 装饰的钩子（`on_mc_llm_request`、`_forward_to_game`、`_friend_qq_to_mc`）必须放在入口模块 `main.py` 里——AstrBot 按 `handler_module_path` 在 `star_map` 里找插件，拆到子模块（`...inject`）后这些 handler 会查不到插件而被过滤掉，表现为游戏里的话又在 QQ 里回、现场提示词也没加上。现在钩子留在 `main.py`，实际逻辑仍在 `inject.py` 里，钩子只做转发。
+
 ## 0.6.0 — 2027-01-01
 
 - 拆分 main.py：常量 → `constants.py`；MCP 连接/轮询/工具注册 → `mcp_client.py`（McpMixin）；公屏监听 → `chat_listener.py`（ChatListenerMixin）；注入/定时唤醒/回复说回游戏/现场提示 → `inject.py`（InjectMixin）；面板 API → `panel_api.py`（PanelApiMixin）。`main.py` 只留类本体、生命周期和配置读取小工具。行为不变。

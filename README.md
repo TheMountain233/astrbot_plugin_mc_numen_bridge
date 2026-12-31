@@ -20,7 +20,7 @@ MIT，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.json` 里有令牌�
 
 | 文件 | 内容 |
 | --- | --- |
-| `main.py` | 插件类本体、生命周期（启动/停止）、配置读取小工具 |
+| `main.py` | 插件类本体、生命周期（启动/停止）、配置读取小工具、`@filter` 事件钩子（必须留在入口模块，AstrBot 按 handler 所在模块路径找插件） |
 | `constants.py` | 默认配置、提示词、正则、面板字段表 |
 | `mcp_client.py` | `McpMixin`：Numen MCP 连接、长轮询、`numen_*` 工具注册 |
 | `chat_listener.py` | `ChatListenerMixin`：公屏监听 HTTP 入口与旁观缓冲投递 |
