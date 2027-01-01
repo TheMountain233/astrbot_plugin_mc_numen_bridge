@@ -5,34 +5,42 @@
 from __future__ import annotations
 
 import asyncio
-import base64
-import copy
-import json
-import re
+import hmac
 import time
-from collections import deque
-from pathlib import Path
 
-import aiohttp
 from aiohttp import web
 
 from astrbot.api import logger
-from astrbot.api.event import AstrMessageEvent, filter
-from astrbot.api.message_components import Plain
-from astrbot.api.platform import AstrBotMessage, Group, MessageMember, MessageType
-from astrbot.core.agent.tool import FunctionTool
-from astrbot.api.web import json_response, request
-from astrbot.core.utils.astrbot_path import get_astrbot_data_path
 
 from .constants import (
-    PLUGIN_NAME, PLUGIN_VERSION, _NUMEN_TOOL_SKIP, DEFAULTS,
-    _MC_SCENE_HINT, _MC_HINT_MARKER,
-    _QUERY_TAG_RE, _FROM_ATTR_RE, _SPEAKER_PAREN_RE, _CHAT_LINE_RE, _SAY_LINE_RE,
-    _INT_FIELDS, _STR_FIELDS, _BOOL_FIELDS, _BARE_NAME_RE, _ARROW_ECHO_RE,
+    _CHAT_LINE_RE, _SAY_LINE_RE, _BARE_NAME_RE, _ARROW_ECHO_RE,
 )
 
 
 class ChatListenerMixin:
+
+    def _is_chat_listen_insecure(self) -> bool:
+        """公屏监听开启、绑定非本机地址且未配置 chat_listen_token 时返回 True。"""
+        if not self._bool("chat_listen_enabled"):
+            return False
+        if self._str("chat_listen_token"):
+            return False
+        host = (self._str("chat_listen_host") or "127.0.0.1").strip().lower()
+        return host not in ("127.0.0.1", "localhost", "::1")
+
+    def _verify_chat_token(self, req) -> bool:
+        """校验可选的公屏监听令牌；未配置令牌时直接放行。"""
+        expected = self._str("chat_listen_token")
+        if not expected:
+            return True
+        got = (req.headers.get("X-Bridge-Token") or "").strip()
+        if not got:
+            auth = (req.headers.get("Authorization") or "").strip()
+            if auth[:7].lower() == "bearer ":
+                got = auth[7:].strip()
+        if not got:
+            return False
+        return hmac.compare_digest(got, expected)
 
     async def _start_web(self):
         try:
@@ -46,6 +54,13 @@ class ChatListenerMixin:
             await site.start()
             self._web_runner = runner
             logger.info("[mc_numen_bridge] 公屏监听已启动 %s:%d", host, port)
+            if self._is_chat_listen_insecure():
+                logger.warning(
+                    "[mc_numen_bridge] 安全警告：公屏监听绑定在 %s:%d 且未设置 chat_listen_token，"
+                    "非本机来源均可伪造公屏消息！建议设置 chat_listen_token 或改回 127.0.0.1",
+                    host, port,
+                )
+                self._note("warn", f"安全警告：公屏监听 {host}:{port} 未设鉴权令牌")
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -60,9 +75,13 @@ class ChatListenerMixin:
         - 旧：{"name": "玩家", "text": "内容"}
         主人说的话直接递进对话管线；别人的话和我自己的话分开处理。
         """
+        if not self._verify_chat_token(request):
+            return web.json_response({"ok": False, "error": "unauthorized"}, status=401)
         try:
             data = await request.json()
         except Exception:
+            return web.json_response({"ok": False, "error": "bad json"}, status=400)
+        if not isinstance(data, dict):
             return web.json_response({"ok": False, "error": "bad json"}, status=400)
         line = str(data.get("line") or "").strip()
         name = str(data.get("name") or "").strip()[:32]
@@ -115,24 +134,23 @@ class ChatListenerMixin:
             else:
                 uid = "mc:server"
                 nick = "系统"
-            self._note("group", shown)
-            self._inject(text, sender_id=uid, sender_name=nick)
+            self._inject(text, sender_id=uid, sender_name=nick,
+                         note_kind="group", note_text=shown)
             return web.json_response({"ok": True, "injected": True})
         if not is_owner:
             # 别人的公屏话只留作旁观，不再转发到那个人的 QQ
-            forwarded = False
             if not self._public_buffer:
                 self._buffer_since = time.time()
             self._public_buffer.append(shown)
             self._note("buffer", shown)
-            return web.json_response({"ok": True, "buffered": True, "forwarded": forwarded})
+            return web.json_response({"ok": True, "buffered": True, "forwarded": False})
         prefix = ""
         if self._public_buffer:
             prefix = "【公屏】\n" + "\n".join(self._public_buffer) + "\n【你对我说】\n"
             self._public_buffer.clear()
             self._buffer_since = 0.0
-        self._note("query", text)
-        self._inject(prefix + text)
+        self._inject(prefix + text, sender_name=self._str("owner_mc_name"),
+                     dedup_text=text, note_kind="query", note_text=text)
         return web.json_response({"ok": True, "injected": True})
 
     async def _flush_loop(self):
@@ -151,8 +169,8 @@ class ChatListenerMixin:
                 self._buffer_since = 0.0
                 self._inject("【公屏·旁观】\n" + lines +
                              "\n（以上是公屏看到的，不是直接对你说的。）",
-                             sender_id="mc:public", sender_name="公屏")
-                self._note("flush", f"公屏旁观 {count} 行已递")
+                             sender_id="mc:public", sender_name="公屏",
+                             note_kind="flush", note_text=f"公屏旁观 {count} 行已递")
                 logger.info("[mc_numen_bridge] 公屏旁观已递进来 len=%d", len(lines))
             except asyncio.CancelledError:
                 raise

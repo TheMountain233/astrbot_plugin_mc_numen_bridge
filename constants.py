@@ -23,13 +23,14 @@ DEFAULTS = {
     "chat_listen_enabled": True,
     "chat_listen_host": "127.0.0.1",
     "chat_listen_port": 8766,
+    "chat_listen_token": "",
     "owner_mc_name": "",
     "self_mc_name": "",
     "max_buffer": 40,
     "public_flush_seconds": 30,
     "say_mode": "command",
     "friend_bridge_enabled": False,
-    "friend_bindings": [],
+    "friend_bindings": "",
     # MC 单独一个群会话：公屏 / Numen 的话都进这个群，不再混进 QQ 私聊
     "mc_group_enabled": False,
     "mc_group_id": "mc",
@@ -42,14 +43,12 @@ DEFAULTS = {
 
 _MC_SCENE_HINT = (
     "【Minecraft 现场】你现在就在 Minecraft 的这个世界里，眼前这个会话窗口就是游戏内的现场，"
-    "不是普通的 QQ 群。你收到的每条消息都来自 MC 桥接：带玩家名的（如 The_Mountain233）就是"
+    "不是普通的 QQ 群。你收到的每条消息都来自 MC 桥接：带玩家名的（如 Steve）就是"
     "游戏里这个玩家在公屏/私聊对你说话；带 mc:server 或写着系统行的，是游戏/桥接插件转进来的"
     "系统提示（比如定时唤醒）。这里的上下文就是游戏里的对话，不用再去怀疑自己是不是在群里。"
     "要做事就用 numen_* 工具真的去做：numen_look 看周围，numen_lua 移动、挖、放、动手；"
     "工具的结果会回到这个窗口里，跟说话一样能看见。该调就调，别只用聊天描述自己做不到的事。"
 )
-
-_MC_HINT_MARKER = "【Minecraft 现场】"
 
 _QUERY_TAG_RE = re.compile(r"<query([^>]*)>(.*?)</query>", re.S)
 

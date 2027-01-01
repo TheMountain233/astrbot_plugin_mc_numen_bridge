@@ -15,25 +15,15 @@ README.md 与 DISCLAIMER.md。
 from __future__ import annotations
 
 import asyncio
-import json
-import time
 from collections import deque
-from pathlib import Path
 
 import aiohttp
 
 from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.star import Context, Star, register
-from astrbot.core.agent.tool import FunctionTool
-from astrbot.core.utils.astrbot_path import get_astrbot_data_path
 
-from .constants import (
-    PLUGIN_NAME, PLUGIN_VERSION, _NUMEN_TOOL_SKIP, DEFAULTS,
-    _MC_SCENE_HINT, _MC_HINT_MARKER,
-    _QUERY_TAG_RE, _FROM_ATTR_RE, _SPEAKER_PAREN_RE, _CHAT_LINE_RE, _SAY_LINE_RE,
-    _INT_FIELDS, _STR_FIELDS, _BOOL_FIELDS, _BARE_NAME_RE, _ARROW_ECHO_RE,
-)
+from .constants import PLUGIN_NAME, PLUGIN_VERSION, DEFAULTS
 from .mcp_client import McpMixin
 from .chat_listener import ChatListenerMixin
 from .inject import InjectMixin
@@ -41,7 +31,7 @@ from .panel_api import PanelApiMixin
 
 
 @register(
-    "mc_bridge",
+    PLUGIN_NAME,
     "TheMountain233（AI 生成）",
     "MC 桥（Numen）：把 Minecraft 里的对话接进 AstrBot 回复管线",
     PLUGIN_VERSION,
@@ -58,8 +48,10 @@ class McBridge(McpMixin, ChatListenerMixin, InjectMixin, PanelApiMixin, Star):
         self._wake_task: asyncio.Task | None = None
         self._web_runner = None
         self._http: aiohttp.ClientSession | None = None
+        self._mcp_lock = asyncio.Lock()
         self._session_id = ""
         self._rid = 0
+        self._msg_seq = 0
         self._url = ""
         self._headers: dict = {}
         self._connected = False
@@ -67,11 +59,33 @@ class McBridge(McpMixin, ChatListenerMixin, InjectMixin, PanelApiMixin, Star):
         self._buffer_since = 0.0
         self._numen_tools: list[str] = []
         self._tools_registered = False
-        # 好友私聊接入：最近发出去 / 收到的文本，用来挡回声
-        self._echo: deque[dict] = deque(maxlen=40)
         # 同一句话短时间被两条路（公屏监听 / Numen 轮询）都送来时，只算一次
         self._recent_injects: deque[dict] = deque(maxlen=20)
         logger.info("[mc_numen_bridge] 已就位（版本 %s，AI 生成）", PLUGIN_VERSION)
+
+    def _resize_public_buffer(self):
+        """按当前 max_buffer 配置重建公屏缓冲区。"""
+        new_max = max(1, self._int("max_buffer"))
+        if self._public_buffer.maxlen != new_max:
+            self._public_buffer = deque(self._public_buffer, maxlen=new_max)
+
+    async def _restart_poll_loop(self):
+        """主动取消并重启 MCP 轮询；重置连接与工具状态，重连后重新拉取工具。"""
+        task = self._task
+        self._task = None
+        if task:
+            task.cancel()
+            try:
+                await task
+            except (asyncio.CancelledError, Exception):
+                pass
+        async with self._get_mcp_lock():
+            self._connected = False
+            self._session_id = ""
+            self._unregister_numen_tools()
+            await self._load_server_config_async()
+        if not self._terminated:
+            self._task = asyncio.create_task(self._poll_loop())
 
     async def _restart_wake_loop(self):
         """按当前配置启停定时唤醒。"""
@@ -87,23 +101,25 @@ class McBridge(McpMixin, ChatListenerMixin, InjectMixin, PanelApiMixin, Star):
             self._wake_task = asyncio.create_task(self._wake_loop())
 
     async def _restart_web_listener(self):
-        """按当前配置启停公屏监听（不牵连 MCP 轮询）。"""
-        task = self._web_task
-        self._web_task = None
-        if task:
-            task.cancel()
-            try:
-                await task
-            except (asyncio.CancelledError, Exception):
-                pass
+        """按当前配置同步启停公屏监听与旁观投递循环（不牵连 MCP 轮询）。"""
+        for attr in ("_web_task", "_flush_task"):
+            task = getattr(self, attr, None)
+            setattr(self, attr, None)
+            if task:
+                task.cancel()
+                try:
+                    await task
+                except (asyncio.CancelledError, Exception):
+                    pass
         if self._web_runner is not None:
             try:
                 await self._web_runner.cleanup()
             except Exception:
                 pass
             self._web_runner = None
-        if self._bool("chat_listen_enabled"):
+        if self._bool("chat_listen_enabled") and not self._terminated:
             self._web_task = asyncio.create_task(self._start_web())
+            self._flush_task = asyncio.create_task(self._flush_loop())
         else:
             logger.info("[mc_numen_bridge] 公屏监听已关闭")
 
@@ -153,7 +169,7 @@ class McBridge(McpMixin, ChatListenerMixin, InjectMixin, PanelApiMixin, Star):
             return []
         if isinstance(raw, str):
             rows = [r.strip() for r in raw.replace("，", "\n").replace(",", "\n").splitlines()
-                    if r.strip()]
+                    if r.strip() and not r.strip().startswith("#")]
         elif isinstance(raw, (list, tuple)):
             rows = list(raw)
         else:
@@ -167,12 +183,12 @@ class McBridge(McpMixin, ChatListenerMixin, InjectMixin, PanelApiMixin, Star):
                 mc = str(row.get("mc_name") or "").strip()
             else:
                 text = str(row).strip()
-                if not text:
+                if not text or text.startswith("#"):
                     continue
                 sep = "=" if "=" in text else ("：" if "：" in text else ":")
                 if sep not in text:
                     raise ValueError(f"看不懂这一行：{text[:40]}（写成 QQ号 = MC 名）")
-                left, right = text.split(sep, 1) if sep != "：" else text.split("：", 1)
+                left, right = text.split(sep, 1)
                 qq, mc = left.strip(), right.strip()
             if not qq.isdigit() or not (5 <= len(qq) <= 14):
                 raise ValueError(f"QQ 号不对：{qq[:20]}")
@@ -216,7 +232,7 @@ class McBridge(McpMixin, ChatListenerMixin, InjectMixin, PanelApiMixin, Star):
         return (self._str("mc_group_id") or "mc").strip()[:32] or "mc"
 
     async def initialize(self):
-        self._load_server_config()
+        await self._load_server_config_async()
         self._task = asyncio.create_task(self._poll_loop())
         if self._bool("chat_listen_enabled"):
             self._web_task = asyncio.create_task(self._start_web())
@@ -224,16 +240,22 @@ class McBridge(McpMixin, ChatListenerMixin, InjectMixin, PanelApiMixin, Star):
         if self._int("wake_interval_seconds") > 0:
             self._wake_task = asyncio.create_task(self._wake_loop())
         try:
-            register = getattr(self.context, "register_web_api", None)
-            if callable(register):
-                register(f"/{PLUGIN_NAME}/page/status", self.api_status, ["GET"],
-                         "MC 桥运行状态（WebUI 面板）")
-                register(f"/{PLUGIN_NAME}/page/buffer", self.api_buffer_dump, ["GET"],
-                         "MC 桥公屏缓冲内容（WebUI 面板）")
-                register(f"/{PLUGIN_NAME}/page/config", self.api_config_get, ["GET"],
-                         "MC 桥读取配置（WebUI 面板）")
-                register(f"/{PLUGIN_NAME}/page/config", self.api_config_save, ["POST"],
-                         "MC 桥保存配置（WebUI 面板）")
+            register_api = getattr(self.context, "register_web_api", None)
+            if callable(register_api):
+                register_api(f"/{PLUGIN_NAME}/page/status", self.api_status, ["GET"],
+                             "MC 桥运行状态（WebUI 面板）")
+                register_api(f"/{PLUGIN_NAME}/page/buffer", self.api_buffer_dump, ["GET"],
+                             "MC 桥公屏缓冲内容（WebUI 面板）")
+                register_api(f"/{PLUGIN_NAME}/page/config", self.api_config_get, ["GET"],
+                             "MC 桥读取配置（WebUI 面板）")
+                register_api(f"/{PLUGIN_NAME}/page/config", self.api_config_save, ["POST"],
+                             "MC 桥保存配置（WebUI 面板）")
+                register_api(f"/{PLUGIN_NAME}/page/test_mcp", self.api_test_mcp, ["POST"],
+                             "MC 桥测试 MCP 连接（WebUI 面板）")
+                register_api(f"/{PLUGIN_NAME}/page/test_say", self.api_test_say, ["POST"],
+                             "MC 桥测试回复发进游戏（WebUI 面板）")
+                register_api(f"/{PLUGIN_NAME}/page/script", self.api_script_download, ["POST"],
+                             "MC 桥生成预填的 PC 公屏监听脚本（WebUI 面板）")
         except Exception as exc:
             logger.warning("[mc_numen_bridge] 面板 API 注册失败 error=%s", type(exc).__name__)
 
@@ -256,12 +278,4 @@ class McBridge(McpMixin, ChatListenerMixin, InjectMixin, PanelApiMixin, Star):
         if self._http and not self._http.closed:
             await self._http.close()
         self._task = self._web_task = self._flush_task = self._wake_task = None
-        if self._numen_tools:
-            try:
-                mgr = getattr(getattr(self.context, "provider_manager", None), "llm_tools", None)
-                for name in self._numen_tools:
-                    mgr.remove_func(name)
-                self._numen_tools = []
-                self._tools_registered = False
-            except Exception:
-                pass
+        self._unregister_numen_tools()

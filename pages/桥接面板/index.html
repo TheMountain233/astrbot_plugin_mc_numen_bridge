@@ -840,7 +840,37 @@
   .k2.k-config,
   .k2.k-tools  { background: rgba(96, 165, 250, 0.16); color: #bfdbfe; border-color: rgba(96, 165, 250, 0.35); }
   .k2.k-dup    { background: rgba(248, 113, 113, 0.16); color: #fecaca; border-color: rgba(248, 113, 113, 0.35); }
+  .k2.k-warn   { background: rgba(251, 191, 36, 0.18); color: #fde68a; border-color: rgba(251, 191, 36, 0.42); }
   .k2.k-inject { background: rgba(45, 212, 191, 0.16); color: #99f6e4; border-color: rgba(45, 212, 191, 0.35); }
+
+  .sec-banner {
+    display: none;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px 15px;
+    margin-bottom: 14px;
+    border-radius: var(--radius-md);
+    border: 1px solid color-mix(in srgb, var(--redstone) 45%, transparent);
+    background: var(--redstone-bg);
+    color: var(--fg);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .sec-banner.show { display: flex; }
+  .sec-banner-ico {
+    flex: 0 0 auto;
+    color: var(--redstone);
+    font-weight: 800;
+    font-size: 15px;
+    line-height: 1.3;
+  }
+  .sec-banner strong { color: var(--redstone); }
+  .hint.warn-hint {
+    color: var(--redstone);
+    font-weight: 600;
+    display: none;
+  }
+  .hint.warn-hint.show { display: block; }
 
   .row .x {
     flex: 1;
@@ -973,6 +1003,12 @@
     </div>
   </header>
 
+  <!-- 安全警告横幅（非本机监听且未设鉴权令牌时显示） -->
+  <div class="sec-banner" id="secBanner" role="alert">
+    <span class="sec-banner-ico" aria-hidden="true">⚠</span>
+    <div id="secBannerText"></div>
+  </div>
+
   <!-- HUD 核心状态卡片 -->
   <section class="grid" id="cards" aria-label="运行状态概览"></section>
 
@@ -1065,7 +1101,7 @@
           </div>
           <div class="field">
             <div class="field-label-row"><label for="owner_mc_name">主人 MC 名 <span class="tag-pill tag-req">必填</span></label><span class="key-code">owner_mc_name</span></div>
-            <input type="text" id="owner_mc_name" placeholder="不填则游戏里的话一律不认" />
+            <input type="text" id="owner_mc_name" placeholder="不填则 MCP <query> 与假私聊主人不识别" />
           </div>
         </div>
 
@@ -1104,6 +1140,17 @@
             <div class="field-label-row"><label for="chat_listen_port">监听端口（1024–65535）</label><span class="key-code">chat_listen_port</span></div>
             <input type="number" id="chat_listen_port" min="1024" max="65535" />
           </div>
+        </div>
+
+        <div class="field">
+          <div class="field-label-row"><label for="chat_listen_token">公屏监听鉴权令牌（可选；留空不改；填 __CLEAR__ 清除）</label><span class="key-code">chat_listen_token</span></div>
+          <div class="input-action-wrap">
+            <input type="password" id="chat_listen_token" autocomplete="off" placeholder="本机 127.0.0.1 可留空；跨机监听强烈建议设置" />
+            <button type="button" class="mini-btn" id="toggleChatTokenVis" title="显示或隐藏令牌">显示</button>
+            <button type="button" class="mini-btn danger" id="markClearChatToken" title="填入 __CLEAR__，保存后清除已存令牌">标记清除</button>
+          </div>
+          <div class="hint" id="chatTokenHint"></div>
+          <div class="hint warn-hint" id="chatListenSecHint">⚠ 安全警告：监听地址不是 127.0.0.1 / localhost 且未设置鉴权令牌，非本机来源均可伪造公屏消息！</div>
         </div>
 
         <div class="field">
@@ -1229,7 +1276,7 @@
         <div class="field">
           <div class="field-label-row"><label for="friend_bindings">好友对照表（一行一条：QQ号 = MC 名）</label><span class="key-code">friend_bindings</span></div>
           <textarea id="friend_bindings" rows="4" placeholder="123456789 = Steve"></textarea>
-          <div class="hint">对照表里的 QQ 发来私聊会以本人身份接入对话，只在 QQ 里回，不自动发到 MC 公屏；公屏里该玩家的发言也不会转回 QQ。一行一条，最多 20 条，默认留空。</div>
+          <div class="hint">对照表里的 QQ 发来私聊会以本人身份接入对话，只在 QQ 里回，不自动发到 MC 公屏；公屏里该玩家的发言也不会转回 QQ。支持 <code>#</code> 注释行与逗号/换行分隔，最多 20 条，默认留空。</div>
         </div>
       </div>
 
@@ -1253,6 +1300,47 @@
 
     <!-- 右栏：Minecraft 游戏聊天框风格监控台 -->
     <aside class="monitor-col">
+      <section class="panel" id="toolsPanel">
+        <div class="panel-head">
+          <h2 class="panel-title">
+            <svg viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <rect x="2" y="2" width="12" height="12" fill="#334155"/>
+              <rect x="3" y="3" width="10" height="10" fill="#0f172a"/>
+              <rect x="5" y="5" width="2" height="2" fill="#34d399"/>
+              <rect x="8" y="5" width="3" height="2" fill="#38bdf8"/>
+              <rect x="5" y="9" width="6" height="2" fill="#a855f7"/>
+            </svg>
+            <span>自助诊断与脚本生成</span>
+          </h2>
+          <span class="panel-sub">快速验证连接与配置</span>
+        </div>
+
+        <div class="field">
+          <div class="bar" style="gap:8px;">
+            <button type="button" class="btn" id="testMcpBtn">测试 MCP 连接</button>
+            <span class="msg" id="testMcpMsg"></span>
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="field-label-row"><label for="testSayInput">测试发往游戏（按当前 say_mode）</label></div>
+          <div class="input-action-wrap">
+            <input type="text" id="testSayInput" placeholder="MC星灵桥测试消息" />
+            <button type="button" class="mini-btn" id="testSayBtn">测试 /say</button>
+          </div>
+          <div class="hint" id="testSayMsg"></div>
+        </div>
+
+        <div class="field" style="margin-bottom:0;">
+          <div class="field-label-row"><label for="scriptHostInput">一键生成 PC 公屏脚本（预填地址/端口/已存令牌）</label></div>
+          <div class="input-action-wrap">
+            <input type="text" id="scriptHostInput" placeholder="AstrBot 所在机器 IP（如 192.168.1.10 或 127.0.0.1）" />
+            <button type="button" class="mini-btn" id="downloadScriptBtn">下载 mc-chat.ps1</button>
+          </div>
+          <div class="hint" id="scriptMsg">会使用已保存的端口与 chat_listen_token 生成 UTF-8 BOM 脚本。</div>
+        </div>
+      </section>
+
       <section class="panel">
         <div class="panel-head">
           <h2 class="panel-title">
@@ -1267,7 +1355,7 @@
           </h2>
           <span class="tag-pill tag-count" id="bufBadge">0 / —</span>
         </div>
-        <div class="panel-sub" style="margin:-6px 0 10px;">未递给 AI 的旁观内容（公屏缓存队列）</div>
+        <div class="panel-sub" id="bufSub" style="margin:-6px 0 10px;">未递给 AI 的旁观内容（公屏缓存队列）</div>
         <div id="buffer" class="console-box buf-box"><div class="empty">（空）</div></div>
       </section>
 
@@ -1336,7 +1424,9 @@ $("themeBtn").addEventListener("click", () => {
   try { localStorage.setItem(THEME_KEY, cur); } catch (e) {}
 });
 
-/* ---- 优先走 AstrBot 页面桥，没有桥时退回 /api/plug 原生接口 ---- */
+/* ---- 优先走 AstrBot 页面桥，区分“桥不可用”与“业务错误”，写请求绝不盲目重试 ---- */
+let bridgeMode = null; // null=未探测, true=页面桥可用, false=原生 /api/plug
+
 function withTimeout(promise, ms) {
   return Promise.race([
     promise,
@@ -1344,36 +1434,59 @@ function withTimeout(promise, ms) {
   ]);
 }
 
-async function apiGet(route, params) {
-  const b = bridge();
-  if (b && typeof b.apiGet === "function") {
+async function parseFetchJson(r) {
+  const rawText = await r.text();
+  let j = null;
+  if (rawText) {
     try {
-      const res = await withTimeout(b.apiGet("page/" + route, params), 4000);
-      return res && res.data !== undefined ? res.data : res;
-    } catch (e) { /* 没嵌在面板里时退回原生接口 */ }
+      j = JSON.parse(rawText);
+    } catch (e) {
+      const snippet = rawText.replace(/\s+/g, " ").trim().slice(0, 120);
+      throw new Error(`HTTP ${r.status}${snippet ? "：" + snippet : ""}`);
+    }
   }
-  const qs = params ? "?" + new URLSearchParams(params).toString() : "";
-  const r = await fetch(`/api/plug/${PLUGIN}/page/${route}${qs}`, { cache: "no-store", credentials: "same-origin" });
-  const j = await r.json();
+  if (!r.ok) {
+    const errMsg = (j && (j.error || j.message)) || `HTTP ${r.status} ${r.statusText || ""}`.trim();
+    throw new Error(errMsg);
+  }
   if (j && j.status === "error") throw new Error(j.message || "请求失败");
   return j && j.data !== undefined ? j.data : j;
 }
 
-async function apiPost(route, body) {
+async function apiGet(route, params) {
   const b = bridge();
-  if (b && typeof b.apiPost === "function") {
+  const hasBridge = !!(b && typeof b.apiGet === "function");
+  if (hasBridge && bridgeMode !== false) {
     try {
-      const res = await withTimeout(b.apiPost("page/" + route, body || {}), 8000);
+      const res = await withTimeout(b.apiGet("page/" + route, params), 4000);
+      bridgeMode = true;
       return res && res.data !== undefined ? res.data : res;
-    } catch (e) { /* 同上 */ }
+    } catch (e) {
+      if (bridgeMode === true) throw e;
+      // 初次探测失败（如独立页打开无父 iframe）：降级为原生 /api/plug
+      bridgeMode = false;
+    }
+  }
+  const qs = params ? "?" + new URLSearchParams(params).toString() : "";
+  const r = await fetch(`/api/plug/${PLUGIN}/page/${route}${qs}`, { cache: "no-store", credentials: "same-origin" });
+  return parseFetchJson(r);
+}
+
+async function apiPost(route, body, timeoutMs = 12000) {
+  const b = bridge();
+  const hasBridge = !!(b && typeof b.apiPost === "function");
+  const useBridge = bridgeMode === true || (bridgeMode === null && hasBridge && window.parent !== window);
+  if (useBridge && hasBridge) {
+    // 已确认处于页面桥环境：直接抛业务/超时错误，不盲目二次 POST
+    const res = await withTimeout(b.apiPost("page/" + route, body || {}), timeoutMs);
+    bridgeMode = true;
+    return res && res.data !== undefined ? res.data : res;
   }
   const r = await fetch(`/api/plug/${PLUGIN}/page/${route}`, {
     method: "POST", cache: "no-store", credentials: "same-origin",
     headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}),
   });
-  const j = await r.json();
-  if (j && j.status === "error") throw new Error(j.message || "请求失败");
-  return j && j.data !== undefined ? j.data : j;
+  return parseFetchJson(r);
 }
 
 /* ---- 像素风小图标集（内联零依赖） ---- */
@@ -1399,16 +1512,33 @@ const INT_KEYS = [
 ];
 
 let isDirty = false;
+let isRefreshing = false;
 let latestNotes = [];
 let noteFilter = "all";
+let chatTokenSet = false;
 
 function setDirty(v) {
   isDirty = !!v;
   $("dirtyFlag").classList.toggle("show", isDirty);
 }
 
+function isLoopbackHost(host) {
+  const h = String(host || "").trim().toLowerCase();
+  return !h || h === "127.0.0.1" || h === "localhost" || h === "::1";
+}
+
+function updateChatSecurityHint() {
+  const enabled = $("chat_listen_enabled").checked;
+  const host = $("chat_listen_host").value;
+  const typed = $("chat_listen_token").value.trim();
+  const hasToken = typed === "__CLEAR__" ? false : (typed.length > 0 || chatTokenSet);
+  const insecure = enabled && !isLoopbackHost(host) && !hasToken;
+  $("chatListenSecHint").classList.toggle("show", insecure);
+}
+
 function updateHelperCounters() {
   const lines = $("friend_bindings").value
+    .replace(/[，,]/g, "\n")
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter((l) => l && !l.startsWith("#"));
@@ -1417,6 +1547,7 @@ function updateHelperCounters() {
   $("scenePromptCount").textContent = sp > 0 ? `${sp} / 2000 字` : "mc_scene_prompt";
   const wp = $("wake_prompt").value.length;
   $("wakePromptCount").textContent = wp > 0 ? `${wp} / 2000 字` : "wake_prompt";
+  updateChatSecurityHint();
 }
 
 function fillForm(c) {
@@ -1437,6 +1568,22 @@ function fillForm(c) {
   $("tokenHint").textContent = c.mcp_auth_token_set
     ? "当前：已在配置里设置了令牌（留空保持不变）"
     : (c.mcp_auth_token_from_file ? "当前：使用 mcp_server.json 里的令牌" : "当前：未设置令牌");
+  chatTokenSet = !!c.chat_listen_token_set;
+  $("chat_listen_token").value = "";
+  $("chatTokenHint").textContent = chatTokenSet
+    ? "当前：已设置公屏监听鉴权令牌（留空保持不变；请求头 X-Bridge-Token 或 Authorization: Bearer）"
+    : "当前：未设置令牌（本机 127.0.0.1 可留空；非本机地址请务必设置）";
+  const scriptHost = $("scriptHostInput");
+  if (scriptHost && !scriptHost.value.trim()) {
+    const cfgHost = String(c.chat_listen_host || "").trim();
+    if (cfgHost && cfgHost !== "0.0.0.0" && cfgHost !== "::") {
+      scriptHost.value = cfgHost;
+    } else if (window.location && window.location.hostname) {
+      scriptHost.value = window.location.hostname;
+    } else {
+      scriptHost.value = "127.0.0.1";
+    }
+  }
   updateHelperCounters();
   setDirty(false);
 }
@@ -1468,9 +1615,36 @@ function renderStatus(s) {
   $("liveText").textContent = s.connected ? "MCP 已连接" : "MCP 未连接";
   pill.title = s.mcp_url ? `MCP: ${s.mcp_url}` : "未配置 MCP 地址";
 
+  const secBanner = $("secBanner");
+  if (s.chat_listen_insecure) {
+    $("secBannerText").innerHTML =
+      `<strong>安全警告：</strong>公屏监听当前绑定在 <code>${esc(s.chat_listen_host)}:${esc(s.chat_listen_port)}</code> 且未配置 <code>chat_listen_token</code>，非本机来源均可向 <code>/mc/chat</code> 伪造公屏消息并触发回复。请在下方「公屏与传输」中设置鉴权令牌，或将监听地址改回 <code>127.0.0.1</code>。`;
+    secBanner.classList.add("show");
+  } else {
+    secBanner.classList.remove("show");
+  }
+
   const bufCur = Number(s.buffer_count) || 0;
   const bufMax = Number(s.max_buffer) || 0;
-  $("bufBadge").textContent = `${bufCur} / ${bufMax || "—"}`;
+  const inGroupMode = !!s.mc_group_enabled;
+  $("bufBadge").textContent = inGroupMode ? "群模式直通" : `${bufCur} / ${bufMax || "—"}`;
+  $("bufSub").textContent = inGroupMode
+    ? "当前为 MC 群会话模式，公屏发言实时直通进群，不经旁观缓冲"
+    : "未递给 AI 的旁观内容（公屏缓存队列）";
+
+  const chatListenText = !s.chat_listen_enabled
+    ? "已关闭"
+    : (s.chat_listen_insecure ? "运行中（无鉴权）" : "运行中");
+  const chatListenDot = !s.chat_listen_enabled
+    ? "bad"
+    : (s.chat_listen_insecure ? "warn" : "ok");
+  const chatListenMeta = !s.chat_listen_enabled
+    ? "PC 脚本推送未启用"
+    : `${s.chat_listen_host}:${s.chat_listen_port}${s.chat_listen_insecure ? " · 未设令牌！" : (s.chat_listen_token_set ? " · 已启鉴权" : "")}`;
+
+  const ownerMeta = s.owner_mc_name
+    ? "已识别主人发言"
+    : (inGroupMode ? "群会话公屏仍会以 mc:玩家名 进群" : "请在下方配置必填项");
 
   $("cards").innerHTML = [
     card("MCP 连接", s.connected ? "已连接" : "未连接", {
@@ -1482,24 +1656,34 @@ function renderStatus(s) {
       icon: "allay",
       meta: s.self_mc_name ? `MC 名: ${s.self_mc_name}` : "未设自身 MC 名",
     }),
-    card("主人 MC 名", s.owner_mc_name || "未填（谁都不认）", {
+    card("主人 MC 名", s.owner_mc_name || "未填", {
       dot: { cls: s.owner_mc_name ? "ok" : "bad" },
       icon: "steve",
-      meta: s.owner_mc_name ? "已识别主人发言" : "请在下方配置必填项",
+      meta: ownerMeta,
     }),
-    card("公屏监听", s.chat_listen_enabled ? "运行中" : "已关闭", {
-      dot: { cls: s.chat_listen_enabled ? "ok" : "bad" },
+    card("公屏监听", chatListenText, {
+      dot: { cls: chatListenDot },
       icon: "redst",
-      meta: s.chat_listen_enabled ? `${s.chat_listen_host}:${s.chat_listen_port}` : "PC 脚本推送未启用",
+      meta: chatListenMeta,
     }),
-    card("公屏缓冲", `${bufCur} / ${bufMax}`, {
-      icon: "chest",
-      extraHtml: renderXpBar(bufCur, bufMax),
-    }),
-    card("旁观投递", s.public_flush_seconds > 0 ? `每 ${s.public_flush_seconds}s` : "随主人说话带", {
-      icon: "clock",
-      meta: s.public_flush_seconds > 0 ? "定时汇总投递" : "自动定时投递已关",
-    }),
+    inGroupMode
+      ? card("公屏缓冲", "群会话直通", {
+          icon: "chest",
+          meta: "不走旁观缓冲队列",
+        })
+      : card("公屏缓冲", `${bufCur} / ${bufMax}`, {
+          icon: "chest",
+          extraHtml: renderXpBar(bufCur, bufMax),
+        }),
+    inGroupMode
+      ? card("旁观投递", "群模式停用", {
+          icon: "clock",
+          meta: "仅假私聊模式生效",
+        })
+      : card("旁观投递", s.public_flush_seconds > 0 ? `每 ${s.public_flush_seconds}s` : "随主人说话带", {
+          icon: "clock",
+          meta: s.public_flush_seconds > 0 ? "定时汇总投递" : "自动定时投递已关",
+        }),
     card("轮询等待", `${s.poll_wait_seconds}s`, {
       icon: "signal",
       meta: "MCP 长轮询超时",
@@ -1556,6 +1740,8 @@ function renderNotes(notes) {
 }
 
 async function refreshStatus() {
+  if (isRefreshing) return;
+  isRefreshing = true;
   try {
     const s = await apiGet("status");
     renderStatus(s);
@@ -1565,12 +1751,14 @@ async function refreshStatus() {
       const lines = (b && b.buffer) || [];
       $("buffer").innerHTML = lines.length
         ? lines.map((x, idx) => `<div class="row"><span class="buf-line-idx">#${idx + 1}</span><span class="x">${esc(x)}</span></div>`).join("")
-        : '<div class="empty">（空）</div>';
+        : (s.mc_group_enabled ? '<div class="empty">群会话模式下公屏实时直通进群，不使用旁观缓冲</div>' : '<div class="empty">（空）</div>');
     } catch (e) {}
   } catch (e) {
     $("livePill").className = "live-pill offline";
     $("liveText").textContent = "状态读取失败";
     $("cards").innerHTML = `<div class="card"><div class="card-top"><div class="k">状态读取失败</div>${ICONS.redst}</div><div class="v"><span class="dot bad"></span><span>${esc(e && e.message ? e.message : e)}</span></div></div>`;
+  } finally {
+    isRefreshing = false;
   }
 }
 
@@ -1602,6 +1790,8 @@ async function saveConfig() {
   body.friend_bindings = $("friend_bindings").value;
   const token = $("mcp_auth_token").value.trim();
   if (token) body.mcp_auth_token = token;
+  const chatToken = $("chat_listen_token").value.trim();
+  if (chatToken) body.chat_listen_token = chatToken;
 
   $("saveBtn").disabled = true;
   msg.className = "msg";
@@ -1613,7 +1803,10 @@ async function saveConfig() {
     msg.textContent = "已保存" + (res && res.notes && res.notes.length ? "：" + res.notes.join("；") : "");
     if (res && res.config) fillForm(res.config);
     else setDirty(false);
-    if (res && res.status) renderStatus(res.status);
+    if (res && res.status) {
+      renderStatus(res.status);
+      renderNotes(res.status.notes);
+    }
     setTimeout(refreshStatus, 1500);
   } catch (e) {
     msg.className = "msg err";
@@ -1623,8 +1816,89 @@ async function saveConfig() {
   }
 }
 
+async function testMcpConnection() {
+  const btn = $("testMcpBtn");
+  const msg = $("testMcpMsg");
+  btn.disabled = true;
+  msg.className = "msg";
+  msg.textContent = "正在握手并拉取工具…";
+  try {
+    const res = await apiPost("test_mcp", {}, 20000);
+    if (res && res.status) {
+      renderStatus(res.status);
+      renderNotes(res.status.notes);
+    }
+    if (!res || res.ok === false) throw new Error((res && res.error) || "连接失败");
+    msg.className = "msg good";
+    msg.textContent = `连接成功（${res.tool_count || 0} 个工具）`;
+  } catch (e) {
+    msg.className = "msg err";
+    msg.textContent = "连接失败：" + (e && e.message ? e.message : e);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function testSayInGame() {
+  const btn = $("testSayBtn");
+  const msg = $("testSayMsg");
+  const text = $("testSayInput").value.trim() || "MC星灵桥测试消息";
+  btn.disabled = true;
+  msg.className = "hint";
+  msg.textContent = "正在发送到游戏…";
+  try {
+    const res = await apiPost("test_say", { text }, 30000);
+    if (res && res.status) {
+      renderStatus(res.status);
+      renderNotes(res.status.notes);
+    }
+    if (!res || res.ok === false) throw new Error((res && res.error) || "发送失败");
+    msg.className = "hint msg good";
+    msg.textContent = `发送成功（方式：${res.mode || "ok"}，共 ${res.chunks || 1} 段）`;
+  } catch (e) {
+    msg.className = "hint msg err";
+    msg.textContent = "发送失败：" + (e && e.message ? e.message : e);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function downloadPcScript() {
+  const btn = $("downloadScriptBtn");
+  const msg = $("scriptMsg");
+  const host = $("scriptHostInput").value.trim();
+  btn.disabled = true;
+  msg.className = "hint";
+  msg.textContent = "正在生成脚本…";
+  try {
+    const res = await apiPost("script", { host }, 10000);
+    if (!res || res.ok === false) throw new Error((res && res.error) || "生成失败");
+    const content = "\uFEFF" + String(res.content || "");
+    const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = res.filename || "mc-chat.ps1";
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      URL.revokeObjectURL(a.href);
+      a.remove();
+    }, 1000);
+    msg.className = "hint msg good";
+    msg.textContent = `已下载 ${a.download}（目标：${res.url}${res.has_token ? "，已填入鉴权令牌" : "，无令牌"}）`;
+  } catch (e) {
+    msg.className = "hint msg err";
+    msg.textContent = "生成失败：" + (e && e.message ? e.message : e);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 /* ---- 交互事件绑定 ---- */
 $("saveBtn").addEventListener("click", saveConfig);
+$("testMcpBtn").addEventListener("click", testMcpConnection);
+$("testSayBtn").addEventListener("click", testSayInGame);
+$("downloadScriptBtn").addEventListener("click", downloadPcScript);
 $("reloadBtn").addEventListener("click", () => {
   $("cfgMsg").textContent = "";
   reloadConfig();
@@ -1672,6 +1946,21 @@ $("markClearToken").addEventListener("click", () => {
   setDirty(true);
   inp.focus();
 });
+$("toggleChatTokenVis").addEventListener("click", () => {
+  const inp = $("chat_listen_token");
+  const show = inp.type === "password";
+  inp.type = show ? "text" : "password";
+  $("toggleChatTokenVis").textContent = show ? "隐藏" : "显示";
+});
+$("markClearChatToken").addEventListener("click", () => {
+  const inp = $("chat_listen_token");
+  inp.type = "text";
+  $("toggleChatTokenVis").textContent = "隐藏";
+  inp.value = "__CLEAR__";
+  setDirty(true);
+  updateChatSecurityHint();
+  inp.focus();
+});
 
 // 表单脏状态 & 实时计数监听
 $("cfgPanel").addEventListener("input", () => {
@@ -1681,6 +1970,14 @@ $("cfgPanel").addEventListener("input", () => {
 $("cfgPanel").addEventListener("change", () => {
   setDirty(true);
   updateHelperCounters();
+});
+
+// 离开页面时提醒未保存的修改
+window.addEventListener("beforeunload", (e) => {
+  if (isDirty) {
+    e.preventDefault();
+    e.returnValue = "";
+  }
 });
 
 // Ctrl+S / Cmd+S 快捷保存
