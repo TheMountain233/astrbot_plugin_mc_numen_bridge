@@ -91,21 +91,15 @@ class McBridge(McpMixin, ChatListenerMixin, InjectMixin, PanelApiMixin, Star):
                         return True
             except Exception:
                 pass
-        get_cfg = getattr(self.context, "get_config", None)
-        if callable(get_cfg):
-            try:
-                cfg = get_cfg()
-                platforms = cfg.get("platform") if isinstance(cfg, dict) else None
-                if isinstance(platforms, list):
-                    for item in platforms:
-                        if (
-                            isinstance(item, dict)
-                            and item.get("type") == PLATFORM_ADAPTER_NAME
-                            and bool(item.get("enable", False))
-                        ):
-                            return True
-            except Exception:
-                pass
+        _pm, _astrbot_cfg, platforms = self._locate_platform_manager_and_list()
+        if isinstance(platforms, list):
+            for item in platforms:
+                if (
+                    isinstance(item, dict)
+                    and item.get("type") == PLATFORM_ADAPTER_NAME
+                    and bool(item.get("enable", False))
+                ):
+                    return True
         return False
 
     def _should_run_bridge(self) -> bool:
@@ -639,6 +633,119 @@ class McBridge(McpMixin, ChatListenerMixin, InjectMixin, PanelApiMixin, Star):
         """MC 群会话用的群号（不存在于 QQ，只是本地这个窗口的标识）。"""
         return (self._str("mc_group_id") or "mc").strip()[:32] or "mc"
 
+    async def _stop_native_adapters(self) -> None:
+        """插件停用/重载时同步停止所有运行中的 minecraft_numen 独立平台实例。
+
+        AstrBot 的 ``PluginManager.turn_off_plugin()`` 只会调用插件 ``terminate()``
+        并注销适配器注册表，不会自动终止 ``PlatformManager`` 中已在运行的适配器实例；
+        这里显式调用 ``platform_manager.terminate_platform()``（不改配置文件中的
+        ``enable`` 开关），确保停用插件后立刻停止 MCP 轮询、定时唤醒与 8766 监听。
+        """
+        pm = getattr(self.context, "platform_manager", None)
+        targets: dict[str, object] = {}
+        for aid, inst in list(get_active_adapters().items()):
+            targets[str(aid)] = inst
+
+        insts = []
+        get_insts = getattr(pm, "get_insts", None)
+        if callable(get_insts):
+            try:
+                insts = list(get_insts() or [])
+            except Exception:
+                insts = []
+        elif pm is not None:
+            raw_insts = getattr(pm, "platform_insts", None)
+            if isinstance(raw_insts, (list, tuple)):
+                insts = list(raw_insts)
+
+        for inst in insts:
+            try:
+                meta_fn = getattr(inst, "meta", None)
+                meta = meta_fn() if callable(meta_fn) else None
+                if getattr(meta, "name", "") != PLATFORM_ADAPTER_NAME:
+                    continue
+                aid = str(
+                    getattr(meta, "id", "")
+                    or (getattr(inst, "config", {}) or {}).get("id")
+                    or PLATFORM_ADAPTER_NAME
+                )
+                targets.setdefault(aid, inst)
+            except Exception:
+                continue
+
+        if not targets:
+            return
+
+        terminate_platform = getattr(pm, "terminate_platform", None) if pm is not None else None
+        stopped_ids: list[str] = []
+        for aid, inst in targets.items():
+            if callable(terminate_platform):
+                try:
+                    await terminate_platform(aid)
+                except Exception as exc:
+                    logger.warning(
+                        "[mc_numen_bridge] 通过 PlatformManager 停止独立平台 %s 失败 error_type=%s",
+                        aid,
+                        type(exc).__name__,
+                    )
+            if not getattr(inst, "_terminated", False) or aid in get_active_adapters():
+                term_fn = getattr(inst, "terminate", None)
+                if callable(term_fn):
+                    try:
+                        await term_fn()
+                    except Exception as exc:
+                        logger.warning(
+                            "[mc_numen_bridge] 停止独立平台实例 %s 失败 error_type=%s",
+                            aid,
+                            type(exc).__name__,
+                        )
+            stopped_ids.append(aid)
+
+        logger.info(
+            "[mc_numen_bridge] 插件已停用，已同步停止运行中的独立平台实例：%s",
+            ", ".join(stopped_ids),
+        )
+
+    async def _restore_enabled_native_adapters(self) -> None:
+        """插件重新启用或热重载时，恢复配置中已启用但尚未运行的 minecraft_numen 实例。"""
+        pm, _astrbot_cfg, platforms = self._locate_platform_manager_and_list()
+        if pm is None or not isinstance(platforms, list) or not self._is_platform_manager_initialized(pm):
+            return
+
+        live_ids = set(get_active_adapters().keys())
+        get_insts = getattr(pm, "get_insts", None)
+        if callable(get_insts):
+            try:
+                for inst in get_insts() or []:
+                    meta_fn = getattr(inst, "meta", None)
+                    meta = meta_fn() if callable(meta_fn) else None
+                    if getattr(meta, "name", "") == PLATFORM_ADAPTER_NAME:
+                        aid = str(getattr(meta, "id", "") or PLATFORM_ADAPTER_NAME)
+                        live_ids.add(aid)
+            except Exception:
+                pass
+
+        for entry in platforms:
+            if (
+                not isinstance(entry, dict)
+                or entry.get("type") != PLATFORM_ADAPTER_NAME
+                or not bool(entry.get("enable", False))
+            ):
+                continue
+            aid = str(entry.get("id") or PLATFORM_ADAPTER_NAME)
+            if aid in live_ids:
+                continue
+            try:
+                await self._reload_platform_entry(pm, entry)
+                live_ids.add(aid)
+                logger.info("[mc_numen_bridge] 已恢复启用中的独立平台实例：%s", aid)
+            except Exception as exc:
+                logger.warning(
+                    "[mc_numen_bridge] 恢复独立平台实例 %s 失败 error_type=%s",
+                    aid,
+                    type(exc).__name__,
+                )
+
     async def initialize(self):
         set_shared_context(self.context)
         register_activation_listener(self._on_adapter_activated)
@@ -646,15 +753,18 @@ class McBridge(McpMixin, ChatListenerMixin, InjectMixin, PanelApiMixin, Star):
         if existing_adapter is not None:
             await self._sync_native_adapter_to_bridge_config(existing_adapter)
         await self._apply_run_mode()
-        if self._str("run_mode").lower() == "adapter":
-            pm = getattr(self.context, "platform_manager", None)
-            pm_ready = self._is_platform_manager_initialized(pm) if pm is not None else False
+        mode = self._str("run_mode").lower() or "auto"
+        pm = getattr(self.context, "platform_manager", None)
+        pm_ready = self._is_platform_manager_initialized(pm) if pm is not None else False
+        if mode == "adapter":
             action, detail = await self._ensure_native_adapter_from_bridge(
                 overwrite=False,
                 reload_now=pm_ready,
             )
             if action in ("created", "enabled"):
                 logger.info("[mc_numen_bridge] %s", detail)
+        elif mode == "auto" and pm_ready:
+            await self._restore_enabled_native_adapters()
         if not self._bridge_active:
             await self._load_server_config_async()
             logger.info(
@@ -687,6 +797,7 @@ class McBridge(McpMixin, ChatListenerMixin, InjectMixin, PanelApiMixin, Star):
     async def terminate(self):
         self._terminated = True
         unregister_activation_listener(self._on_adapter_activated)
+        await self._stop_native_adapters()
         await self._stop_bridge_loops()
         if self._http and not self._http.closed:
             await self._http.close()

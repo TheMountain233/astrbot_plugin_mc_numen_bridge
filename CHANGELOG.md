@@ -1,5 +1,11 @@
 # 更新日志
 
+## 1.0.1 — 2027-01-01
+
+- **修复禁用插件后独立平台仍继续后台轮询**：
+  - 在 `McBridge.terminate()` 中通过 `platform_manager.terminate_platform()` 自动停止所有运行中的 `minecraft_numen` 独立平台实例（保留配置文件中的 `enable` 开关不变），禁用插件后立刻停止 MCP 轮询、定时唤醒与 8766 公屏监听；
+  - 在 `McBridge.initialize()` 中补充热重载 / 重新启用插件时的恢复逻辑（覆盖 `run_mode = auto` 与 `adapter`），重新启用插件后自动拉起配置中原本启用的 `minecraft_numen` 平台实例。
+
 ## 1.0.0 — 2027-01-01
 
 - **独立平台适配器 `minecraft_numen` 与双模式协同**：

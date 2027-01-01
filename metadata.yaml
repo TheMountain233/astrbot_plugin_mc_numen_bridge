@@ -1,7 +1,7 @@
 name: astrbot_plugin_mc_numen_bridge
 display_name: MC星灵桥-Numen
 desc: 把 Minecraft 里的对话接进 AstrBot（支持借壳桥接与独立 minecraft_numen 平台适配器双模式）：向 Numen MCP 服务器长轮询对话并自动把回复说回游戏，内置公屏监听、多整合包/存档世界标签、定时唤醒与 WebUI 桥接面板。
-version: 1.0.0
+version: 1.0.1
 author: TheMountain233
 repo: https://github.com/TheMountain233/astrbot_plugin_mc_numen_bridge
 category: AI 增强
