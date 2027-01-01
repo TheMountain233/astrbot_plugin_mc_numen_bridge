@@ -165,7 +165,7 @@ _ADAPTER_CONFIG_METADATA = {
         "type": "int",
     },
     "wake_interval_seconds": {
-        "description": "【实验性】定时唤醒间隔（秒，0=关）",
+        "description": "定时唤醒间隔（秒，0=关）",
         "hint": "大于 0 时每隔这么多秒注入一条定时唤醒消息。",
         "type": "int",
     },
@@ -174,7 +174,7 @@ _ADAPTER_CONFIG_METADATA = {
         "type": "text",
     },
     "wake_swallow_reply": {
-        "description": "【实验性】定时唤醒吞掉回复",
+        "description": "定时唤醒吞掉回复",
         "type": "bool",
     },
     "mc_scene_prompt": {

@@ -1,5 +1,25 @@
 # 更新日志
 
+## 0.7.0 — 2027-01-01
+
+- **独立平台适配器 `minecraft_numen` 与双模式协同**：
+  - 新增 `core/` 共享无状态内核与 `adapter/` 原生平台适配器（`MinecraftNumenAdapter` / `MinecraftNumenEvent`），支持 `run_mode`（`auto` / `bridge` / `adapter`）防端口与 MCP 抢占冲突；
+  - 切换 `run_mode = adapter` 时自动按借壳配置新建并启用 `minecraft_numen` 消息平台，25 项共享配置支持借壳面板与独立平台双向自动同步并热重载；修复 AstrBot 冷启动期间重复加载适配器的隐患。
+- **多整合包 / 同名存档防串台（世界标签）**：
+  - `pc/mc-chat.ps1` 自动识别整合包/版本目录名与 `latest.log` 中的单人存档/服务器地址并实时上报 `world_update`；
+  - 注入消息（含定时唤醒）自动附带 `[MC·整合包 / 存档]` 标签、切档首条附带 `【世界切换】` 分界提示，并在 system prompt 注入【当前 Minecraft 世界】说明。
+- **安全与可靠性加固**：
+  - 公屏监听恢复可选 `chat_listen_token` 鉴权（`X-Bridge-Token` / `Authorization: Bearer`，`hmac.compare_digest`），非回环地址未设 Token 时在日志与 WebUI 面板显示安全警告；
+  - 加固 MCP HTTP >= 400 校验、SSE 多行 `data:` 与 JSON-RPC `id` 匹配、`isError` 显式识别、`asyncio.Lock` 连接保护、修改配置热重启轮询与工具重拉；
+  - `/say` 回复发回游戏前自动去 Markdown、按 200 字优先按标点分段、间隔 0.3s 发出，Lua 回执改用 `OK:` / `ERR:` 结构化前缀；
+  - 修正去重 key（`(sender_key, raw_text)`）、毫秒内 `message_id` 碰撞（`mc-<ms>-<seq>`）、唤醒词冻结与纯唤醒判定、异步磁盘 I/O（`asyncio.to_thread`）、非 dict JSON 校验与重复动态日志；
+  - PC 脚本改用 `.NET FileStream + StreamReader` 轮询，解决游戏重启日志轮转卡死与报错静默吞掉问题；
+  - WebUI 面板新增「测试 MCP」「测试 /say」「一键生成预填 `mc-chat.ps1`」「一键创建/同步独立平台」、防重入锁、未保存离开提醒与各配置项模式适用标识。
+- **定时唤醒与文档完善**：
+  - 定时唤醒（`wake_interval_seconds`）与吞回复（`wake_swallow_reply`）移除「实验性功能」标识；默认定时唤醒提示词更新为「定时唤醒：在mc里去找点事做，不要干杵着。……」；
+  - 清理 0.6.0 拆分遗留的 126 处未使用导入与死代码，补齐 `tests/test_bridge.py` 自动化测试（33 项用例）；
+  - 完善 `README.md`、`LICENSE`、`DISCLAIMER.md` 与 `metadata.yaml`（同步 `PLUGIN_VERSION = 0.7.0`，补全 Antigravity 协作贡献说明与跨平台记忆互通排障指南）。
+
 ## 0.6.2 — 2027-01-01
 
 - 定时唤醒默认提示词改为：「定时唤醒：去做点什么，不要干杵着。若之前已有命令或目标，则继续遵循。」

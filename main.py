@@ -1,16 +1,18 @@
 """MC 桥（Numen）——把 Minecraft 里的对话接进 AstrBot 回复管线。
 
-模块划分（0.6.0 起从单个 main.py 拆出）：
+模块划分：
 - ``constants.py``     默认配置、提示词、正则、面板字段表
+- ``core/``            无状态公共内核（日志解析、去重、/say 清洗分段、世界标签、鉴权与工具函数）
+- ``adapter/``         可选原生平台适配器 ``minecraft_numen``（MinecraftNumenAdapter / MinecraftNumenEvent）
 - ``mcp_client.py``    McpMixin：Numen MCP 连接、长轮询、numen_* 工具注册
 - ``chat_listener.py`` ChatListenerMixin：公屏监听 HTTP 入口与旁观缓冲投递
 - ``inject.py``        InjectMixin：消息注入、定时唤醒、回复说回游戏、现场提示词
-- ``panel_api.py``     PanelApiMixin：WebUI 桥接面板的状态 / 配置 API
-- ``main.py``          本文件：插件类本体、生命周期、配置读取小工具
+- ``panel_api.py``     PanelApiMixin：WebUI 桥接面板的状态 / 配置 / 诊断 / 脚本生成 API
+- ``main.py``          本文件：插件类本体、生命周期、双模式协同与配置双向同步
 
-说明：本插件由 AI（DeepSeek 生成代码与文档，Gemini 设计 WebUI 与 logo）
-生成，并由使用者测试/调整；使用前请阅读
-README.md 与 DISCLAIMER.md。
+说明：本插件由 AI 协作生成并经作者 TheMountain233 测试与调整——早期核心代码与文档由 DeepSeek 生成，
+WebUI 面板与 logo 由 Gemini 设计，可靠性/安全加固、独立平台适配器、配置双向同步、世界标签与测试
+由 Antigravity（Google DeepMind）完成；使用前请阅读 README.md、LICENSE 与 DISCLAIMER.md。
 """
 from __future__ import annotations
 

@@ -1,18 +1,24 @@
 # MC星灵桥-Numen
 
-仓库：https://github.com/TheMountain233/astrbot_plugin_mc_numen_bridge
+仓库：https://github.com/TheMountain233/astrbot_plugin_mc_numen_bridge  
+当前版本：`0.7.0`
 
-把 Minecraft 里的对话接进 AstrBot 回复管线。配合 [Numen（言出法随）](https://github.com/Dwinovo/minecraft-numen) 模组的 MCP 服务器使用：游戏里对同伴说的话会进入 AstrBot，走正常的回复流程；回复再由 Numen 的 `say` 说回游戏。
+把 Minecraft 里的对话接进 AstrBot 回复管线。配合 [Numen（言出法随）](https://github.com/Dwinovo/minecraft-numen) 模组的 MCP 服务器使用：游戏里对同伴说的话会进入 AstrBot，走正常的回复流程；回复再通过 `/say` 或 Numen `say` 自动清洗分段说回游戏。
 
-此外还有一个可选的**公屏监听**：PC 端脚本读取 Minecraft 日志里的 `[CHAT]` 行，POST 给插件，用来收集公共频道的发言与非玩家消息（进服、退出、死亡、成就、服务器公告等）。
+同时内置可选的**公屏监听**与**多整合包/存档世界识别**：PC 端脚本读取 Minecraft 日志里的 `[CHAT]` 行及存档/服务器切换事件，POST 给插件，用来收集公共频道发言、非玩家系统消息（进服、退出、死亡、成就、公告等）并自动附带 `[MC·整合包 / 存档]` 世界标签。
 
-> **AI 生成声明**：本插件代码、文档与脚本由 AI（DeepSeek）生成，WebUI 面板与 logo 由 Gemini 设计，并经使用者实际测试与调整。请阅读 [DISCLAIMER.md](DISCLAIMER.md) 后再使用、修改或分发。
+> **AI 协作声明**：本项目由作者 **TheMountain233** 发起、测试与维护；早期核心代码与文档由 **DeepSeek** 生成，WebUI 面板视觉与 logo 由 **Gemini** 设计，可靠性与安全加固、`minecraft_numen` 独立平台适配器、配置双向同步、整合包/存档世界标签、自动化测试与文档整理完善由 **Antigravity（Google DeepMind）** 完成。使用、修改或分发前请阅读 [DISCLAIMER.md](DISCLAIMER.md)。
 
 ---
 
-## 许可证
+## 许可证与致谢
 
-MIT © TheMountain233，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.json` 里有令牌和本机设置，已在 `.gitignore` 里排除，不要提交。
+- **许可证**：MIT © 2026-2027 TheMountain233，完整文本见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.json` 等包含令牌或本机设置的文件已在 `.gitignore` 中排除，切勿提交到公开仓库。
+- **贡献说明**：
+  - **TheMountain233**：项目作者、需求定义、实机测试与维护
+  - **DeepSeek**：早期核心代码与初始文档生成
+  - **Gemini**：WebUI 桥接面板界面与像素风格 logo 设计
+  - **Antigravity（Google DeepMind）**：代码审查与安全/可靠性重构、`minecraft_numen` 原生平台适配器、双模式配置自动双向同步、多整合包/存档世界标签识别、自动化测试套件与文档完善
 
 ---
 
@@ -20,53 +26,55 @@ MIT © TheMountain233，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.j
 
 | 文件 | 内容 |
 | --- | --- |
-| `main.py` | 插件类本体、生命周期（启动/停止）、双模式协同（`run_mode`）、`@filter` 事件钩子（必须留在入口模块，AstrBot 按 handler 所在模块路径找插件） |
-| `constants.py` | 默认配置、提示词、正则、面板字段表 |
-| `core/` | 两种模式复用的无状态内核：`chat_parser.py`（日志/`<query>`解析）、`dedup.py`（8 秒去重与 `mc-<ms>-<seq>` 生成）、`say_service.py`（清洗/分段/Lua `/say` 回执解析）、`utils.py`（鉴权/回环判断/跨平台无冒号 ID 清洗/好友表解析） |
-| `adapter/` | 可选独立平台适配器：`mc_adapter.py`（`@register_platform_adapter("minecraft_numen")`）与 `mc_event.py`（原生事件发送与唤醒吞回复） |
-| `mcp_client.py` | `McpMixin`：Numen MCP 连接、长轮询、`numen_*` 工具注册 |
-| `chat_listener.py` | `ChatListenerMixin`：公屏监听 HTTP 入口与旁观缓冲投递 |
-| `inject.py` | `InjectMixin`：消息注入、定时唤醒、回复说回游戏、现场提示词 |
-| `panel_api.py` | `PanelApiMixin`：WebUI 桥接面板的状态 / 配置 / 诊断 / 脚本生成 API |
-| `pages/桥接面板/index.html` | WebUI 面板页面 |
-| `pc/` | 公屏监听用的 PowerShell 脚本与启动器 |
+| `main.py` | 插件类本体、生命周期（启动/停止）、双模式协同（`run_mode`）、配置双向同步、`@filter` 事件钩子（必须留在入口模块，AstrBot 按 handler 所在模块路径找插件） |
+| `constants.py` | 版本号、默认配置、提示词、正则、面板字段表 |
+| `core/` | 两种模式复用的无状态内核：`chat_parser.py`（日志/`<query>`解析）、`dedup.py`（8 秒去重与 `mc-<ms>-<seq>` 生成）、`say_service.py`（清洗/200字分段/Lua `/say` 回执解析）、`world_context.py`（整合包与存档世界标签/切档提示）、`utils.py`（鉴权/回环判断/跨平台无冒号 ID 清洗/好友表解析） |
+| `adapter/` | 可选原生平台适配器：`mc_adapter.py`（`@register_platform_adapter("minecraft_numen")`）与 `mc_event.py`（原生事件发送与唤醒吞回复） |
+| `mcp_client.py` | `McpMixin`：Numen MCP 连接、长轮询、SSE/HTTP 容错与 `numen_*` 工具注册 |
+| `chat_listener.py` | `ChatListenerMixin`：公屏监听 HTTP 入口、可选 Token 鉴权与旁观缓冲投递 |
+| `inject.py` | `InjectMixin`：消息注入、定时唤醒、回复说回游戏、现场与世界提示词 |
+| `panel_api.py` | `PanelApiMixin`：WebUI 桥接面板的状态 / 配置 / 诊断测试 / 脚本生成 / 一键建平台 API |
+| `pages/桥接面板/index.html` | WebUI 状态与配置管理面板 |
+| `pc/` | 公屏监听与自动识档用的 PowerShell 脚本与双击启动器 |
+| `tests/` | 自动化单元测试（`python3 -m unittest discover -s tests -v`） |
 
 ## 两种运行模式（按需二选一）
 
-插件内置双模式，通过 `run_mode`（默认 `auto`）自动防端口（8766）与 MCP `get_events` 抢占冲突：
+插件内置双模式，通过 `run_mode`（默认 `auto`）自动防端口（8766）与 MCP `get_events` 抢占冲突，且 25 项共享配置在两种模式间**自动双向同步**：
 
 | 模式 | 适用人群 | 工作方式 |
 | --- | --- | --- |
-| **借壳桥接模式**（原有模式，零迁移成本） | 想把 MC 对话和 QQ 私聊直接合在同一个会话里的用户 | 复用已有 QQ/OneBot 平台实例注入消息；默认不启用 `minecraft_numen` 适配器时自动运行 |
-| **独立平台适配器 `minecraft_numen`**（可选） | 没有 QQ、或想把 Minecraft 作为独立原生消息平台接入的用户 | 在 AstrBot WebUI **消息平台 → 新增适配器** 中添加 `Minecraft (Numen)`；启用后 `run_mode=auto` 会自动暂停借壳轮询与 8766 监听，由原生适配器接管，WebUI 桥接面板自动切为监控该适配器 |
+| **借壳桥接模式**（原有模式，零迁移成本） | 想把 MC 对话和 QQ 私聊直接合在同一个会话、零折腾共享短期上下文与全部记忆的用户 | 复用已有 QQ/OneBot 平台实例注入消息；默认未启用 `minecraft_numen` 适配器时自动运行 |
+| **独立平台适配器 `minecraft_numen`**（可选） | 没有 QQ、或想把 Minecraft 作为独立原生消息平台接入的用户 | 切 `run_mode=adapter` 时自动按当前借壳配置一键新建并启用 `minecraft_numen`（也可在 AstrBot「消息平台 → 新增适配器」手动添加）；启用后自动暂停借壳轮询与 8766 监听，WebUI 桥接面板自动切为监控该适配器 |
 
-## 功能
+## 核心功能
 
-- **MCP 长轮询**：后台持续向 Numen MCP 服务器调用 `get_events`，把游戏里主人对同伴说的话变成一条 AstrBot 消息（`message_id` 以 `mc-` 开头）。
-- **独立原生平台适配器（可选）**：注册 `minecraft_numen` 平台，支持 `private`（私聊，推荐配合跨平台账号关联）和 `group`（公屏群聊）两种 `session_mode`，原生支持 `send_by_session()` 主动发消息到游戏，用户 ID 自动清洗不含 `:` / 空格。
-- **MC 群会话（借壳模式实验性功能，默认关）**：打开 `mc_group_enabled` 后，游戏里的话单独进一个群窗口（`<平台>:GroupMessage:<mc_group_id>`，群号默认 `mc`，只是个本地标识），不再混进 QQ 私聊。每条都带发言人身份：主人是主人的 QQ，`friend_bindings` 对照表里的好友用他的 QQ，认不出的用 `mc:名字`，系统行是 `mc:server`。注入时同时设 `is_wake` 与 `is_at_or_wake_command`（当成被点名），每次必醒；醒了回不回还是按当时语境判断。属于实验性功能，行为可能随版本调整；这个假群没有真实的 OneBot 信封，陪伴插件那类按原生群校验的模块会把它挡掉。关着时退回旧做法：当主人的假私聊塞进私聊窗口，旁观那批仍按 `public_flush_seconds` 攒着送。
-- **定时唤醒（可选）**：`wake_interval_seconds > 0` 时，每隔这么久往会话里注入一条唤醒消息（内容可用 `wake_prompt` 自定义）。这一轮会正常跑起来（能看、能用工具），回复是否发出去由 `wake_swallow_reply` 决定（【实验性功能】，默认关＝照常说进游戏）；这一轮里若混进了玩家的真话（被防抖并到一起），则不吞、照常回复。
-- **现场提示词**：MC 群窗口及 `minecraft_numen` 原生平台窗口的每轮请求都会往 system prompt 里追加一段「【Minecraft 现场】」提示（说明消息来自 MC 桥接、`mc:server`/`mc_server` 是系统行、工具结果会回到窗口），可用 `mc_scene_prompt` 整段替换。
-- **回复原路返回**：借壳模式经 `on_decorating_result` 截下回复文本，独立平台模式经 `MinecraftNumenEvent.send()` 直接发回，默认用 `/say` 说回游戏公屏（`say_mode=command`，失败自动回退 Numen `say`），超长自动清洗并按 200 字分段。
-- **公屏监听（可关）**：开一个 HTTP 端口，收 PC 端脚本推来的公屏行。群会话模式下每条实时进群、带发言人（不攒批）；私聊模式下为旁观缓冲：别人的话和系统消息先攒着，主人开口时一起带上，或按间隔单独投递。自己 `/say` 出去的行按 `[名字] 内容` 识别并丢弃，不会自己捡回来。
-- **QQ 好友私聊接入（借壳模式，可关，单向）**：`friend_bridge_enabled` 打开后，`friend_bindings` 对照表里的 QQ 发来私聊，会以该 QQ 本人的身份当作对话接入，我在 QQ 里正常回；不会把内容自动 `/say` 到 MC 公屏，也不会把公屏里那位玩家的发言转回 QQ。
-- **记忆插件友好**：两种模式注入的消息均带 `mc-<毫秒>-<序号>` 前缀，「我会牢牢记住你」插件的来源标记会把它们归为 `minecraft`。
+- **MCP 长轮询与工具注册**：后台持续向 Numen MCP 服务器调用 `get_events`（带 `asyncio.Lock` 防并发握手、HTTP >= 400 / `isError` 显式识别与 SSE 多行解析），将游戏内主人对同伴说的话送入 AstrBot，并把 Numen 工具注册为 `numen_*` LLM 工具。
+- **独立原生平台适配器（可选）**：注册 `minecraft_numen` 平台，支持 `private`（私聊，配合陪伴插件跨平台账号关联）和 `group`（公屏群聊）两种 `session_mode`，原生支持 `send_by_session()` 主动发消息到游戏，玩家 ID 自动清洗不含 `:` / 空格。
+- **多整合包 / 存档世界标签（防记忆串台）**：PC 脚本自动识别版本/整合包目录名与 `latest.log` 中的单人存档或服务器地址，在每条注入消息（含定时唤醒）前附带 `[MC·整合包 / 存档]` 标签（切档首条附带 `【世界切换】` 分界），并在 system prompt 注入【当前 Minecraft 世界】说明。
+- **MC 群会话（借壳模式实验性功能，默认关）**：打开 `mc_group_enabled` 后，借壳模式下的游戏对话单独进一个本地群窗口（`<平台>:GroupMessage:<mc_group_id>`），不再混进 QQ 私聊；独立平台模式下则同步映射为 `session_mode = group`。注意：借壳假群没有真实 OneBot 信封，陪伴插件按原生群校验的模块会将其拦截。
+- **定时唤醒（可选）**：`wake_interval_seconds > 0` 时，每隔指定秒数往会话里注入一条唤醒消息（内容可用 `wake_prompt` 自定义，留空使用内置默认提示词），AI 会正常查看世界并调用工具行动；回复是否说进游戏由 `wake_swallow_reply` 控制（默认关＝照常说进游戏），若本轮混进了玩家的真话则始终不吞。
+- **现场提示词**：MC 群窗口及 `minecraft_numen` 原生平台窗口的每轮请求都会在 system prompt 追加「【Minecraft 现场】」提示（说明消息来源、系统行与工具回传），可用 `mc_scene_prompt` 自定义替换。
+- **回复清洗分段与原路返回**：借壳模式经 `on_decorating_result` 截链、独立平台模式经 `MinecraftNumenEvent.send()` 直接发回，发回前自动去 Markdown 标记、折叠多余空白、按 200 字以内优先在句号/逗号处分段并间隔 0.3 秒发出；默认用 `/say` 发真公屏（`say_mode=command`，基于 `OK:`/`ERR:` 结构化回执判定，失败自动回退 Numen `say`）。
+- **公屏监听与可选鉴权**：HTTP 端口（默认 `127.0.0.1:8766`）接收 PC 脚本推送的公屏与世界事件；支持可选 `chat_listen_token`（`X-Bridge-Token` / `Authorization: Bearer`），非本机回环地址未设 Token 时在日志与面板展示明确安全警告。群会话模式下每条实时进群，私聊模式下先攒入旁观缓冲再随主人发言或按 `public_flush_seconds` 投递。
+- **QQ 好友私聊接入（借壳模式，可关，单向）**：`friend_bridge_enabled` 打开后，`friend_bindings` 对照表里的 QQ 发来私聊会以该好友身份接入对话并在 QQ 里正常回复，不自动转进 MC 公屏。
+- **记忆插件友好**：两种模式注入的消息均使用无碰撞的 `mc-<毫秒>-<序号>` ID，「我会牢牢记住你」会自动将其归类为 `minecraft` 来源。
 
 ## 依赖
 
-- AstrBot（在 4.30.5 环境下测试）
-- 一个可用的 MCP 客户端配置（见下）
+- AstrBot（已在 `v4.30.5` 环境下测试验证）
 - Numen 模组在游戏里运行，MCP 服务器监听中（默认 `http://<电脑IP>:8765/mcp`）
-- 公屏监听需要：Windows + PowerShell（脚本已随插件放在 `pc/`）、Node.js 不需要
+- 公屏监听与自动识档需要：Windows + PowerShell（脚本已随插件放在 `pc/`，无需 Node.js）
+- 若在独立平台模式下配合「我会永远陪着你」+「我会牢牢记住你」共享跨平台记忆：请确保「我会永远陪着你」已更新至 **`v7.7.0` 及以上**，并将「我会牢牢记住你」更新至配套最新版
 
 ## 安装
 
-1. 把本目录放进 `AstrBot/data/plugins/astrbot_plugin_mc_numen_bridge/`（或用 WebUI 上传 zip 安装）。
+1. 把本目录放进 `AstrBot/data/plugins/astrbot_plugin_mc_numen_bridge/`（或在 WebUI 插件管理中直接上传 zip 安装）。
 2. 在 AstrBot WebUI 的 **插件管理** 里确认插件已加载。
-3. 在 WebUI 的 **插件配置**（或配置文件）中填写下面的配置项。
-4. 让 AstrBot 能连上 Numen 的 MCP 服务器（两种方式任选其一）：
-   - **插件配置**：填 `mcp_url` 和 `mcp_auth_token`；
-   - **mcp_server.json**：在 `AstrBot/data/mcp_server.json` 的 `mcpServers` 下加一个条目，名字是 `mcp_server_name`（默认 `numen`）：
+3. 在 WebUI 的 **桥接面板** 或 **插件配置** 中填写核心配置项（`companion_name`、`owner_mc_name` 等）。
+4. 让 AstrBot 连上 Numen 的 MCP 服务器（二选一）：
+   - **直接在插件配置 / 桥接面板填写**：`mcp_url` 和 `mcp_auth_token`；
+   - **写入 `mcp_server.json`**：在 `AstrBot/data/mcp_server.json` 的 `mcpServers` 下添加条目（名字与 `mcp_server_name` 一致，默认 `numen`）：
 
      ```json
      {
@@ -81,43 +89,47 @@ MIT © TheMountain233，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.j
      }
      ```
 
-   > 令牌在游戏里由主人执行 `/numen token create brain` 获得，只打印一次。
-   > 如果 AstrBot 跑在另一台机器上，`127.0.0.1` 是连不到电脑的，要填电脑的局域网 IP，并确认 Numen 的 MCP 监听地址允许外部访问。
+   > 令牌在游戏里由主人执行 `/numen token create brain` 获得，仅打印一次。  
+   > 若 AstrBot 运行在另一台机器上，请填写游戏电脑的局域网 IP（而非 `127.0.0.1`），并确认 Numen MCP 允许外部访问。
 
-## WebUI 面板
+## WebUI 桥接面板
 
-插件自带一个状态 + 配置页面：在 AstrBot 的 **插件管理 → MC 桥（Numen）** 详情里点「桥接面板」即可打开（文件是 `pages/桥接面板/index.html`，AstrBot 会自动发现；包名 `astrbot_plugin_mc_numen_bridge`）。
+在 AstrBot 左侧导航或 **插件管理 → MC星灵桥-Numen** 详情中打开「桥接面板」（`pages/桥接面板/index.html`）：
 
-- **状态**：MCP 是否连上、同伴名、主人 MC 名是否已填、公屏监听端口、缓冲条数、旁观投递间隔、轮询等待、最近 30 条动态，每 5 秒自动刷新。
-- **配置**：页面上可以直接改全部配置项并「保存并应用」（写入插件配置；公屏端口/开关改动立刻重启监听；MCP 地址/令牌改动自动重连；令牌不回显，留空不改，填 `__CLEAR__` 清除）。
+- **实时状态与安全提醒**：显示当前运行模式（借壳桥接 / 独立平台）、MCP 连接与工具数、当前识别的整合包/存档、公屏监听端口与缓冲条数、最近 30 条动态；页面不可见时自动暂停 5 秒轮询，回到前台立刻补刷；非回环监听未设 Token 时弹出红色安全警告。
+- **可视化配置与自助工具**：
+  - 所有配置项标注适用范围（「双模式自动同步」/「仅借壳 · 独立免填」），支持未保存离开提醒，保存后按改动项局部热重启；
+  - 内置 **测试 MCP 连接**、**测试回复说回游戏（`/say`）**、**一键生成并下载预填地址/端口/Token 的 `mc-chat.ps1`**，以及 **从借壳配置一键创建/同步独立平台**；
+  - 敏感令牌不回显：留空保持原值，填入 `__CLEAR__` 清除。
 
-页面通过 AstrBot 的页面桥（`/api/plugin/page/bridge-sdk.js`）访问接口，嵌在面板里拿不到 cookie 也能用；直接打开时退回 `/api/plug` 路由：
+面板接口（优先走 AstrBot Bridge SDK，独立打开时回退 `/api/plug` 路由）：
 
 - `GET  /api/plug/astrbot_plugin_mc_numen_bridge/page/status`
 - `GET  /api/plug/astrbot_plugin_mc_numen_bridge/page/buffer`
 - `GET  /api/plug/astrbot_plugin_mc_numen_bridge/page/config`
 - `POST /api/plug/astrbot_plugin_mc_numen_bridge/page/config`
-
-字段含义与 `_conf_schema.json` 一致。
-
+- `POST /api/plug/astrbot_plugin_mc_numen_bridge/page/test_mcp`
+- `POST /api/plug/astrbot_plugin_mc_numen_bridge/page/test_say`
+- `POST /api/plug/astrbot_plugin_mc_numen_bridge/page/script`
+- `POST /api/plug/astrbot_plugin_mc_numen_bridge/page/provision_adapter`
 
 ## LLM 工具（Numen MCP）
 
-插件会把 Numen MCP 的工具逐个注册成 AstrBot 的 LLM 工具（`numen_` 前缀），这样在 QQ / 网页对话里也能直接让游戏里的角色动起来：
+插件会把 Numen MCP 工具逐个注册为 AstrBot 的 LLM 工具（`numen_` 前缀），方便在游戏内或 QQ 对话里直接驱动同伴：
 
-- `numen_lua`：跑一段 Lua 5.2 程序，调用 Minecraft 的 API 做任何事（走、挖、放、战斗、用背包……）
-- `numen_look`：看世界（返回文字 + 一张截图，截图存 `data/plugin_data/astrbot_plugin_mc_numen_bridge/images/numen_look_*.png`）
-- `numen_skill` / `numen_apisearch`：查技能和 API 文档
+- `numen_lua`：执行 Lua 5.2 脚本调用 Minecraft API（移动、采集、建造、战斗、背包管理等）
+- `numen_look`：观察周围世界（返回文本 + 截图，截图异步存至 `data/plugin_data/astrbot_plugin_mc_numen_bridge/images/numen_look_*.png` 并自动清理旧图）
+- `numen_skill` / `numen_apisearch`：查询技能与 API 文档
 - `numen_memory` / `numen_todowrite` / `numen_sendmessage` / `numen_readmessages` / `numen_listcontacts` / `numen_guide`
 - `numen_list_companions` / `numen_create_companion` / `numen_delete_companion`（后两个会召唤/永久删除同伴，谨慎使用）
 
-`companion` 参数由插件自动填当前配置的同伴名，不用手传；`get_events` / `say` 这两个插件自己用，不重复注册。
+`companion` 参数由插件自动填充当前配置的同伴名；`get_events` / `say` 由插件内部占用，不重复注册。
 
 ## 配置项
 
-全部插件配置项位于 `_conf_schema.json`（也可在 WebUI「桥接面板」直接修改）。各配置项在双模式下的同步规则非常直观：
+全部配置项定义在 `_conf_schema.json`（也可在 WebUI「桥接面板」修改），双模式下的同步规则如下：
 
-- **双模式自动同步（25 项）**：在 WebUI「桥接面板」保存，或到 AstrBot「消息平台 → `minecraft_numen`」修改，**两边会自动双向同步并热重载生效**（`mc_group_enabled` 自动映射为独立平台的 `session_mode = group / private`）。切 `run_mode = adapter` 时如尚未添加 `minecraft_numen` 消息平台，还会自动按当前配置一键新建并启用。
+- **双模式自动同步（25 项）**：在 WebUI「桥接面板」保存，或在 AstrBot「消息平台 → `minecraft_numen`」修改，**两边自动双向同步并热重载生效**（`mc_group_enabled` 自动映射为独立平台的 `session_mode = group / private`）。切 `run_mode = adapter` 时如尚未添加 `minecraft_numen` 平台，还会自动按当前配置新建并启用。
 - **仅借壳 · 独立免填（5 项）**：仅借壳 QQ/OneBot 时需要（`owner_qq`、`bot_self_id`、`platform_id`、`friend_bridge_enabled`、`friend_bindings`）；独立平台模式无需填写。
 
 | 键 | 类型 | 默认 | 适用模式 | 说明 |
@@ -125,65 +137,64 @@ MIT © TheMountain233，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.j
 | `run_mode` | string | `auto` | **双模式控制** | 运行模式：`auto`（检测到已启用 `minecraft_numen` 时自动让出，否则跑借壳桥接）、`bridge`（强制借壳桥接）、`adapter`（切为独立平台，未建时自动按当前配置新增并启用 `minecraft_numen`） |
 | `mcp_server_name` | string | `numen` | **双模式自动同步** | `mcp_server.json` 里 Numen 条目的名字 |
 | `mcp_url` | string | 空 | **双模式自动同步** | 可选，直接覆盖 MCP 地址 |
-| `mcp_auth_token` | string | 空 | **双模式自动同步** | 可选，直接覆盖令牌（敏感信息） |
+| `mcp_auth_token` | string | 空 | **双模式自动同步** | 可选，直接覆盖 MCP 令牌（敏感信息） |
 | `companion_name` | string | 空（必填） | **双模式自动同步** | 要驱动的 Numen 同伴名或 id |
 | `owner_qq` | string | 空 | 仅借壳（独立免填） | 主人的 QQ 号；借壳模式下游戏里的话以这个账号的私聊身份注入 |
-| `bot_self_id` | string | 空 | 仅借壳（独立免填） | 机器人的 QQ 号（OneBot self_id） |
+| `bot_self_id` | string | 空 | 仅借壳（独立免填） | 机器人的 QQ 号（OneBot `self_id`） |
 | `platform_id` | string | 空（必填） | 仅借壳（独立免填） | 借壳目标 QQ 平台适配器 id（如 `default`） |
-| `poll_wait_seconds` | int | `20` | **双模式自动同步** | 每轮 `get_events` 最多等多久；有动静立刻返回 |
-| `backoff_seconds` | int | `5` | **双模式自动同步** | 轮询断了之后的重连间隔 |
-| `chat_listen_enabled` | bool | `true` | **双模式自动同步** | 是否开公屏监听端口 |
-| `chat_listen_host` | string | `127.0.0.1` | **双模式自动同步** | 监听地址；默认只听本机。PC 在另一台机器上时改成 `0.0.0.0` 或本机局域网 IP（强烈建议配合 `chat_listen_token` 使用） |
-| `chat_listen_port` | int | `8766` | **双模式自动同步** | 监听端口 |
-| `chat_listen_token` | string | 空 | **双模式自动同步** | 可选公屏监听鉴权令牌；留空不校验（适合本机 127.0.0.1），填写后 `/mc/chat` 需带 `X-Bridge-Token` 或 `Authorization: Bearer` 请求头 |
-| `mc_group_enabled` | bool | `false` | **双模式自动同步** | 【实验性功能】借壳控制 MC 假群开关，独立平台自动双向映射 `session_mode`（开=`group`，关=`private`）。**注意**：选群会话时记忆与 QQ 私聊隔离，想与 QQ 互通请保持关闭（`private`） |
-| `mc_group_id` | string | `mc` | **双模式自动同步** | MC 群会话的本地群标识（会话形如 `<平台>:GroupMessage:<这个值>`），别填真实 QQ 群号（独立平台默认 `mc_world`） |
-| `friend_bridge_enabled` | bool | `false` | 仅借壳（独立免填） | 打开后启用 QQ 好友私聊接入：对照表里的 QQ 发来私聊会以本人身份进对话，只在 QQ 里回，不自动转公屏 |
-| `friend_bindings` | string | 空 | 仅借壳（独立免填） | 好友对照表，一行一条 `QQ号 = MC 名`，最多 20 条。对照表按个人填，仓库里默认留空 |
-| `say_mode` | string | `command` | **双模式自动同步** | 回复怎么说进游戏：`command` 用 `/say` 发真公屏（所有人可见，需要 OP；Numen command 权限为 ask 时会先问主人），失败自动回退 `tool`（Numen say，仅主人可见） |
-| `owner_mc_name` | string | 空（必填） | **双模式自动同步** | **必填**。主人在 MC 里的名字；MCP `<query>` 和私聊模式只认这个名字说的话，留空则不识别主人（开启群会话后，公屏发言仍会以玩家名/系统身份进入群窗口） |
-| `self_mc_name` | string | 空 | **双模式自动同步** | 我在 MC 里的名字；自己说的话会被丢掉 |
-| `max_buffer` | int | `40` | **双模式自动同步** | 公屏旁观缓冲最多存多少行（仅私聊模式生效） |
-| `public_flush_seconds` | int | `30` | **双模式自动同步** | 大于 0 时每隔这么久把旁观内容单独投递一次；`0` 关闭，只在主人说话时附带（仅私聊模式生效） |
-| `wake_interval_seconds` | int | `0` | **双模式自动同步** | 【实验性功能】定时唤醒间隔（秒）；`0` 关闭。大于 0 时每隔这么久注入一条唤醒消息 |
+| `poll_wait_seconds` | int | `20` | **双模式自动同步** | 每轮 `get_events` 最多等待秒数；有动静立刻返回 |
+| `backoff_seconds` | int | `5` | **双模式自动同步** | 轮询断开后的重连间隔（秒） |
+| `chat_listen_enabled` | bool | `true` | **双模式自动同步** | 是否开启公屏监听 HTTP 端口 |
+| `chat_listen_host` | string | `127.0.0.1` | **双模式自动同步** | 监听地址；默认仅听本机。跨机器监听（如 `0.0.0.0`）时强烈建议配合 `chat_listen_token` |
+| `chat_listen_port` | int | `8766` | **双模式自动同步** | 公屏监听端口 |
+| `chat_listen_token` | string | 空 | **双模式自动同步** | 可选公屏监听鉴权令牌；留空不校验（适合 `127.0.0.1`），填写后 `/mc/chat` 需带 `X-Bridge-Token` 或 `Authorization: Bearer` |
+| `mc_group_enabled` | bool | `false` | **双模式自动同步** | 【借壳实验性】借壳控制 MC 假群开关，独立平台自动双向映射 `session_mode`（开=`group`，关=`private`）。**注意**：群会话与 QQ 私聊记忆隔离，想与 QQ 互通请保持关闭（`private`） |
+| `mc_group_id` | string | `mc` | **双模式自动同步** | MC 群会话的本地群标识（形如 `<平台>:GroupMessage:<这个值>`），不要填真实 QQ 群号（独立平台默认 `mc_world`） |
+| `friend_bridge_enabled` | bool | `false` | 仅借壳（独立免填） | 开启 QQ 好友私聊单向接入：对照表里的 QQ 发来私聊以本人身份进对话，仅在 QQ 回复、不转公屏 |
+| `friend_bindings` | string | 空 | 仅借壳（独立免填） | 好友对照表，每行一条 `QQ号 = MC 名`（支持 `#` 注释行），最多 20 条 |
+| `say_mode` | string | `command` | **双模式自动同步** | 回复说回游戏的方式：`command` 用 `/say` 发真公屏（所有人可见，需 OP；失败自动回退 `tool`）；`tool` 用 Numen `say`（仅主人可见） |
+| `owner_mc_name` | string | 空（必填） | **双模式自动同步** | **必填**。主人在 MC 里的名字；MCP `<query>` 和私聊模式只认该名字（留空则不识别主人；开启群会话后公屏发言仍以玩家名/系统身份入群） |
+| `self_mc_name` | string | 空 | **双模式自动同步** | 同伴在 MC 里的名字；用于丢弃自身发言与 `/say` 回声 |
+| `max_buffer` | int | `40` | **双模式自动同步** | 公屏旁观缓冲最多保留行数（仅私聊模式生效） |
+| `public_flush_seconds` | int | `30` | **双模式自动同步** | 大于 0 时每隔这么多秒把旁观缓冲单独投递一次；`0` 关闭，仅在主人说话时附带（仅私聊模式生效） |
+| `wake_interval_seconds` | int | `0` | **双模式自动同步** | 定时唤醒间隔（秒）；`0` 关闭。大于 0 时每隔这么久注入一条唤醒消息 |
 | `wake_prompt` | string | 空 | **双模式自动同步** | 定时唤醒注入的消息正文；留空用内置默认「定时唤醒：在mc里去找点事做，不要干杵着。若之前已有命令或目标，则继续遵循；若本轮调用工具做了具体行动，回复里用一两句话简短交代做了什么与结果。」 |
-| `wake_swallow_reply` | bool | `false` | **双模式自动同步** | 【实验性功能】定时唤醒那一轮是否吞掉回复：开=不发出去（只是醒着动一动）；关=跟普通说话一样把回复说进游戏。该轮混进玩家真话时不吞 |
-| `mc_scene_prompt` | string | 空 | **双模式自动同步** | MC 群窗口与独立平台追加的 system prompt 提示词；留空用内置的【Minecraft 现场】提示 |
-| `world_tag_enabled` | bool | `true` | **双模式自动同步** | 是否启用整合包/存档世界标签：开启后在每条注入消息前自动附带 `[MC·整合包 / 存档]`（切档首条带 `【世界切换】` 分界），并在 `system_prompt` 注入【当前 Minecraft 世界】防串台说明 |
-| `world_pack_name` | string | 空 | **双模式自动同步** | 可选覆盖整合包名/别名（留空则自动使用 PC 脚本上报的版本/实例目录名） |
-| `world_name` | string | 空 | **双模式自动同步** | 可选覆盖当前存档/服务器名（留空则自动使用 PC 脚本从 `latest.log` 识别的单人存档名或多人服务器地址） |
+| `wake_swallow_reply` | bool | `false` | **双模式自动同步** | 定时唤醒那一轮是否吞掉回复：开=不发出去（只是醒着行动）；关=照常把回复说进游戏。本轮混进玩家真话时不吞 |
+| `mc_scene_prompt` | string | 空 | **双模式自动同步** | MC 群窗口与独立平台追加的 system prompt 提示词；留空用内置【Minecraft 现场】提示 |
+| `world_tag_enabled` | bool | `true` | **双模式自动同步** | 启用整合包/存档世界标签：开启后在注入消息（含定时唤醒）前自动附带 `[MC·整合包 / 存档]`（切档首条带 `【世界切换】` 分界），并在 system prompt 注入【当前 Minecraft 世界】防串台说明 |
+| `world_pack_name` | string | 空 | **双模式自动同步** | 可选覆盖整合包名/别名（留空则自动采用 PC 脚本上报的版本/实例目录名） |
+| `world_name` | string | 空 | **双模式自动同步** | 可选覆盖当前存档/服务器名（留空则自动采用 PC 脚本从 `latest.log` 识别的单人存档名或多人服务器地址） |
 
-> 提示：`public_flush_seconds > 0` 会周期性触发模型调用，注意花费；这一条只在私聊旁观缓冲模式里起作用（借壳关 `mc_group_enabled` 或独立平台 `session_mode=private`），群会话模式下公屏每条都直接进群。
+> 提示：`public_flush_seconds > 0` 会周期性触发模型调用，挂机时请注意额度消耗；该项仅在私聊旁观缓冲模式生效（借壳关 `mc_group_enabled` 或独立平台 `session_mode=private`），群会话模式下公屏每条都直接进群。
 
 ## 公屏监听脚本
 
-`pc/` 目录里有三个文件：
+`pc/` 目录提供三个文件：
 
-- `mc-chat.ps1`：主脚本，基于 `.NET FileStream + StreamReader` 持续跟踪 `logs\latest.log`（支持游戏重启后的日志轮转/截断自动重开，单实例互斥防双开，失败带时间戳提示并指数退避），把 `[CHAT]` 行 POST 到 `http://<AstrBot 所在机器 IP>:端口/mc/chat`（默认只监听 `127.0.0.1`，支持可选 `$Token` 鉴权）。也可直接在 WebUI 面板中一键下载已预填地址、端口与令牌的脚本。
-- `双击启动.bat`：双击即用，会留一个小黑窗显示状态；关窗即停止。
-- `双击启动-隐藏.vbs`：双击后完全无窗口（出错也看不到，建议先用 `.bat` 确认能跑）。
+- `mc-chat.ps1`：基于 `.NET FileStream + StreamReader` 持续跟踪 `logs\latest.log`（支持游戏重启日志轮转/截断自动重开、单实例互斥防双开、失败带时间戳与指数退避提示），自动识别整合包/版本目录名与存档/服务器切换，并将 `[CHAT]` 行及世界信息 POST 到 `http://<AstrBot IP>:端口/mc/chat`（支持可选 `$Token` 鉴权）。推荐直接在 WebUI 面板一键生成并下载预填好的脚本。
+- `双击启动.bat`：双击运行，保留控制台窗口便于查看状态与排错；关窗即停。
+- `双击启动-隐藏.vbs`：无窗口后台启动（建议先用 `.bat` 确认通畅后再改用隐藏启动）。
 
 ### 使用步骤
 
-1. 在 WebUI 面板一键下载预填好的 `mc-chat.ps1`，或手动改 `mc-chat.ps1` 里的 `$Url`（以及可选的 `$Token`）。
-2. 把 `pc/` 里的三个文件复制到 Minecraft 版本的根目录，也就是 `logs\latest.log` 的上一层（例如 `...\versions\1.20.1-Forge_47.4.16\`）。
-3. 双击 `双击启动.bat`（或 `双击启动-隐藏.vbs`）。启动后玩 MC 即可。
+1. 在 WebUI「桥接面板」一键下载预填好的 `mc-chat.ps1`，或手动编辑 `$Url` 与可选的 `$Token`。
+2. 将 `pc/` 里的三个文件放到 Minecraft 版本/整合包根目录，即 `logs\latest.log` 的上一层（例如 `...\versions\1.20.1-Forge_47.4.16\`）。
+3. 双击 `双击启动.bat`（或 `双击启动-隐藏.vbs`）后进入游戏即可。
 
-### 脚本不会做的事
+### 脚本边界
 
-- 不写任何文件、不存聊天记录；只是读游戏自己写的日志并发出去。
-- 不修改游戏；不依赖模组，也不依赖 Numen。
+- 不写本地文件、不存聊天记录，仅只读跟踪游戏日志并推送；
+- 不修改游戏，不依赖模组或 Numen。
 
 ### POST 格式
 
-脚本发 `{"line": "<玩家> 内容"}` 或 `{"line": "任意系统行"}`。插件也兼容老格式 `{"name": "...", "text": "..."}`。
+- 聊天行：`{"line": "<玩家> 内容", "pack": "整合包名", "world": "存档或服务器名"}`（也兼容系统行及老格式 `{"name": "...", "text": "..."}`）；
+- 纯世界切换：`{"type": "world_update", "pack": "整合包名", "world": "存档或服务器名"}`。
 
 处理规则：
-
-- `<你> 内容`（`owner_mc_name` 匹配）：直接注入，附带缓冲里攒下的公屏内容。
-- 其他人的话、系统行：进缓冲，标记为 `〔系统〕`。
-- 我自己的 `/say` 回声（`[Bot] 内容` 这种方括号行）也按 `self_mc_name` 丢掉。
-- 我自己的话（`self_mc_name`，含 `<你的名字> 内容` 和 `你的名字: 内容` 两种写法）：丢弃。
+- 匹配 `owner_mc_name` 的玩家发言：私聊模式下附带旁观缓冲立即注入，群模式下直接入群；
+- 其他玩家发言与系统行：私聊模式攒入缓冲（系统行标记为 `〔系统〕`），群模式实时入群；
+- 匹配 `self_mc_name` 的自身发言及 `[同伴名] ...` `/say` 回声：自动丢弃。
 
 ## 独立平台模式与跨平台共享人格 / 记忆（可选）
 
@@ -218,26 +229,26 @@ MIT © TheMountain233，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.j
 
 ## 与陪伴插件联动（借壳模式可选）
 
-如果在**借壳桥接模式**下同时使用「我会永远陪着你」（private_companion）：
+如果在**借壳桥接模式**下同时使用「我会永远陪着你」（`astrbot_plugin_private_companion`）：
 
-- **假私聊模式**（`mc_group_enabled=false`）：游戏里来的消息会经过私聊防抖和 Laya 判读，多等几秒。可以在该插件里给带 `mc_bridge` 标记的事件加旁路（`MC-BRIDGE-BYPASS` 注释处）：
+- **假私聊模式**（`mc_group_enabled=false`）：游戏里来的消息会经过私聊防抖和 Laya 判读，多等几秒。如需加速，可在陪伴插件里给带 `mc_bridge` 标记的事件加旁路（`MC-BRIDGE-BYPASS`）：
   - `astrbot_host/turn_intent_router.py` 的 `prepare_turn_intent_bundle()`：检测到 `event.get_extra("mc_bridge")` 直接返回 `None`；
   - `astrbot_host/private_debounce.py` 的 `should_bypass_for_active_runner()`：带 `mc_bridge` 标记直接返回 `True`；
   - `astrbot_host/private_reply_decision.py` 的 `assess()`：带 `mc_bridge` 标记直接返回 `reply`。
-- **MC 群会话模式**（`mc_group_enabled=true`，实验性）：假群消息会走陪伴插件正常的群聊通道（防抖、Laya 判读）。它不是真实的 QQ 群（没有 OneBot 原始信封），按原生消息校验的模块会直接拒绝，表现为消息进了管线却没人接话。
+- **MC 群会话模式**（`mc_group_enabled=true`，实验性）：假群没有真实 OneBot 原始信封，陪伴插件按原生群校验的模块会拒绝接收。
 
-**这些改动是可选的，且会修改另一个插件，升级后会被覆盖。** 不改也能用，只是慢几秒或收不到回话。
+> 以上改动均为可选，且修改另一个插件会在其升级时被覆盖；不改也能正常使用。
 
 ## 工作原理
 
 ```
-游戏里你说话
+游戏里你说话 / 切档
    │
    ├─ Numen MCP get_events  ──►  <query>…</query>  ──►  长轮询取出
    │                                                    │
-   └─ MC 日志 [CHAT]  ──►  PC 脚本 POST /mc/chat  ──►    │
+   └─ MC 日志 [CHAT]/世界行 ──►  PC 脚本 POST /mc/chat ──►
                                                         ▼
-                    构建消息（message_id = mc-<毫秒>-<序号>）
+               附加 [MC·整合包 / 存档] + 构建消息（mc-<毫秒>-<序号>）
       ┌─────────────────────────────┴─────────────────────────────┐
       ▼ 借壳桥接模式                                               ▼ 独立平台模式 (minecraft_numen)
   mc_group_enabled 开 → 假群；关 → 主人/好友私聊               session_mode=private/group 原生入队
@@ -246,15 +257,21 @@ MIT © TheMountain233，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.j
   on_decorating_result 截下回复文本                         MinecraftNumenEvent.send() 直接发回
       └─────────────────────────────┬─────────────────────────────┘
                                     ▼
-                   清洗 + 200字分段 → /say 或 Numen say 说回游戏
+                   去 Markdown + 200 字分段 → /say 或 Numen say 说回游戏
 ```
 
 ## 已知限制
 
-- `<query>` 只用 `owner_mc_name` 核对发言人（`from="player@… (名字)"`），对不上的直接丢掉并记日志；`owner_mc_name` 留空时 `<query>` 一律不认（宁可漏听）。但若开启了 `mc_group_enabled=true`（或独立平台 `session_mode=group`），公屏监听收到的公屏行仍会以玩家名 / 系统身份注入群会话；私聊模式下非主人公屏内容也会按 `public_flush_seconds` 投递旁观。
-- 提到的“公屏旁观”会周期性触发模型调用，长时间挂机会持续消耗额度。
-- **借壳桥接模式**下注入消息的 `session_id` 固定按 `owner_qq` 构造，只适配 OneBot（aiocqhttp）类的私聊会话；如无 QQ 或需原生多平台隔离，请改用内置的 `minecraft_numen` 独立平台适配器。
-- 公屏脚本依赖 `latest.log` 的 `[CHAT]` 格式，模组日志格式不同或用了其他启动器时需自行调整路径与正则。
+- `<query>` 仅用 `owner_mc_name` 核对发言人（`from="player@… (名字)"`），不匹配则丢弃并记日志；`owner_mc_name` 留空时 `<query>` 一律不认。开启群会话后，公屏监听收到的发言仍会以玩家名 / 系统身份注入群窗口；私聊模式下非主人公屏内容也会按 `public_flush_seconds` 投递旁观。
+- 公屏旁观投递与定时唤醒都会周期性触发模型调用，长时间挂机请注意额度消耗。
+- **借壳桥接模式**下注入消息的 `session_id` 按 `owner_qq` 构造，仅适配 OneBot（`aiocqhttp`）类私聊会话；无 QQ 或需原生多平台隔离请使用内置 `minecraft_numen` 独立平台适配器。
+- 公屏脚本依赖 `latest.log` 的常见 `[CHAT]` 与世界加载日志格式，特殊模组或启动器日志格式不同时可自行微调 `pc/mc-chat.ps1` 中的正则。
+
+## 开发与测试
+
+```bash
+python3 -m unittest discover -s tests -v
+```
 
 ## 更新日志
 
