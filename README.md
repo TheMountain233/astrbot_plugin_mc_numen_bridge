@@ -143,7 +143,7 @@ MIT © TheMountain233，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.j
 | `max_buffer` | int | `40` | 公屏旁观缓冲最多存多少行 |
 | `public_flush_seconds` | int | `30` | 大于 0 时每隔这么久把旁观内容单独投递一次；`0` 关闭，只在主人说话时附带 |
 | `wake_interval_seconds` | int | `0` | 【实验性功能】定时唤醒间隔（秒）；`0` 关闭。大于 0 时每隔这么久注入一条唤醒消息 |
-| `wake_prompt` | string | 空 | 定时唤醒注入的消息正文；留空用内置默认「定时唤醒：去做点什么，不要干杵着。若之前已有命令或目标，则继续遵循。」 |
+| `wake_prompt` | string | 空 | 定时唤醒注入的消息正文；留空用内置默认「定时唤醒：去做点什么，不要干杵着。若之前已有命令或目标，则继续遵循；若本轮调用工具做了具体行动，回复里用一两句话简短交代做了什么与结果。」 |
 | `wake_swallow_reply` | bool | `false` | 【实验性功能】定时唤醒那一轮是否吞掉回复：开=不发出去（只是醒着动一动）；关=跟普通说话一样把回复说进游戏。该轮混进玩家真话时不吞 |
 | `mc_scene_prompt` | string | 空 | MC 群窗口每轮请求追加的 system prompt 提示词；留空用内置的【Minecraft 现场】提示 |
 | `world_tag_enabled` | bool | `true` | 是否启用整合包/存档世界标签：开启后在每条注入消息前自动附带 `[MC·整合包 / 存档]`（切档首条带 `【世界切换】` 分界），并在 `system_prompt` 注入【当前 Minecraft 世界】防串台说明 |

@@ -1321,6 +1321,53 @@ class TestWorldContextTagging(unittest.IsolatedAsyncioTestCase):
         self.assertIn('$PackName = "星辰机械动力"', resp.data["content"])
         self.assertIn('$WorldName = "二周目"', resp.data["content"])
 
+    async def test_wakeup_carries_world_prefix_and_preserves_swallow_check(self):
+        from astrbot.api.event import MessageChain
+        from astrbot.api.message_components import Plain
+
+        # Bridge mode: wakeup gets [MC·pack / world] prefix and frozen wake_text still matches pure wakeup
+        bridge, ctx = _make_bridge(
+            mc_group_enabled=False,
+            world_tag_enabled=True,
+            world_pack_name="机械动力",
+            world_name="新的世界",
+            wake_swallow_reply=True,
+        )
+        bridge._inject(bridge._WAKE_TEXT, sender_name="系统", wakeup=True)
+        ev = ctx.platform.events[0]
+        self.assertTrue(ev.message_obj.message_str.startswith("[MC·机械动力 / 新的世界] 定时唤醒："))
+        self.assertIn("简短交代做了什么与结果", ev.message_obj.message_str)
+        self.assertEqual(ev.get_extra("mc_bridge_wake_text"), " ".join(ev.message_obj.message_str.split()))
+        self.assertTrue(bridge._is_pure_wakeup(ev))
+        # Merged player speech breaks pure wakeup -> not swallowed
+        ev.message_obj.message.append(Plain("玩家插话"))
+        self.assertFalse(bridge._is_pure_wakeup(ev))
+
+        # Native adapter mode: wakeup carries prefix and wake_swallow_reply still swallows pure wakeup
+        q: asyncio.Queue = asyncio.Queue()
+        adapter = self.adapter_mod.MinecraftNumenAdapter({
+            "id": "mc_native",
+            "type": "minecraft_numen",
+            "enable": True,
+            "companion_name": "Hikari",
+            "owner_mc_name": "OwnerMC",
+            "self_mc_name": "BotMC",
+            "session_mode": "private",
+            "world_tag_enabled": True,
+            "world_pack_name": "机械动力",
+            "world_name": "新的世界",
+            "wake_swallow_reply": True,
+        }, {}, q)
+        adapter._send_text_to_game = AsyncMock(return_value=(["ok"], ["command"]))
+        adapter._inject(adapter._WAKE_TEXT, sender_id="OwnerMC", sender_name="系统", group=False, wakeup=True)
+        ev_native = q.get_nowait()
+        self.assertTrue(ev_native.message_obj.message_str.startswith("[MC·机械动力 / 新的世界] 定时唤醒："))
+        await ev_native.send(MessageChain([Plain("我刚去砍了 12 块橡木并放进箱子了")]))
+        adapter._send_text_to_game.assert_not_awaited()
+        # System prompt world addon also carries brief action-summary rule
+        addon = adapter._build_world_scene_addon()
+        self.assertIn("简短交代具体做了什么与结果", addon)
+
 
 if __name__ == "__main__":
     unittest.main()
