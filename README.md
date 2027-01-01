@@ -1,7 +1,7 @@
 # MC星灵桥-Numen
 
 仓库：https://github.com/TheMountain233/astrbot_plugin_mc_numen_bridge  
-当前版本：`1.0.0`
+当前版本：`1.0.1`
 
 把 Minecraft 里的对话接进 AstrBot 回复管线。配合 [Numen（言出法随）](https://github.com/Dwinovo/minecraft-numen) 模组的 MCP 服务器使用：游戏里对同伴说的话会进入 AstrBot，走正常的回复流程；回复再通过 `/say` 或 Numen `say` 自动清洗分段说回游戏。
 

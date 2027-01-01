@@ -1541,6 +1541,82 @@ class TestWorldContextTagging(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(reloaded_hot[0]["id"], "minecraft_numen")
         await bridge_hot.terminate()
 
+    async def test_terminate_stops_native_adapters_and_reenable_restores_them(self):
+        """停用插件时应自动终止运行中的 minecraft_numen 实例以停止轮询；重新启用后自动恢复。"""
+        adapter_cfg = {
+            "id": "minecraft_numen",
+            "type": "minecraft_numen",
+            "enable": True,
+            "companion_name": "Hikari",
+            "owner_mc_name": "OwnerMC",
+            "chat_listen_enabled": False,
+            "wake_interval_seconds": 0,
+        }
+        astrbot_cfg = {"platform": [adapter_cfg]}
+        q: asyncio.Queue = asyncio.Queue()
+        adapter = self.adapter_mod.MinecraftNumenAdapter(adapter_cfg, {}, q)
+        adapter._terminated = False
+        self.adapter_mod._ACTIVE_ADAPTERS["minecraft_numen"] = adapter
+
+        terminated_ids: list[str] = []
+        reloaded_entries: list[dict] = []
+
+        class _LivePM:
+            def __init__(self):
+                self.astrbot_config = astrbot_cfg
+                self.platforms_config = astrbot_cfg["platform"]
+                self.platform_insts = [
+                    types.SimpleNamespace(meta=lambda: types.SimpleNamespace(name="webchat", id="webchat")),
+                    adapter,
+                ]
+
+            def get_insts(self):
+                return self.platform_insts
+
+            async def terminate_platform(self, platform_id: str):
+                terminated_ids.append(platform_id)
+                self.platform_insts = [
+                    p for p in self.platform_insts
+                    if getattr(p.meta(), "id", "") != platform_id
+                ]
+                await adapter.terminate()
+
+            async def reload(self, entry: dict):
+                reloaded_entries.append(dict(entry))
+
+        pm = _LivePM()
+        bridge, ctx = _make_bridge(
+            run_mode="auto",
+            chat_listen_enabled=False,
+            wake_interval_seconds=0,
+        )
+        ctx.platform_manager = pm
+        bridge._load_server_config_async = AsyncMock()
+        await bridge.initialize()
+        self.assertFalse(bridge._bridge_active)
+        self.assertEqual(reloaded_entries, [])
+
+        # Disable plugin -> terminates running native adapter immediately without mutating enable flag
+        await bridge.terminate()
+        self.assertEqual(terminated_ids, ["minecraft_numen"])
+        self.assertTrue(adapter._terminated)
+        self.assertNotIn("minecraft_numen", self.adapter_mod.get_active_adapters())
+        self.assertTrue(adapter_cfg["enable"])
+
+        # Re-enable plugin (hot reload with PlatformManager already initialized) -> restores adapter
+        bridge2, ctx2 = _make_bridge(
+            run_mode="auto",
+            chat_listen_enabled=False,
+            wake_interval_seconds=0,
+        )
+        ctx2.platform_manager = pm
+        bridge2._load_server_config_async = AsyncMock()
+        await bridge2.initialize()
+        self.assertFalse(bridge2._bridge_active)
+        self.assertEqual(len(reloaded_entries), 1)
+        self.assertEqual(reloaded_entries[0]["id"], "minecraft_numen")
+        await bridge2.terminate()
+
 
 if __name__ == "__main__":
     unittest.main()
