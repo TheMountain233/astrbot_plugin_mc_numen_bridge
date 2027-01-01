@@ -552,7 +552,18 @@ class MinecraftNumenAdapter(McpMixin, ChatListenerMixin, InjectMixin, Platform):
     async def run(self):
         """AstrBot 平台主循环：启动 MCP 轮询、可选公屏监听与定时唤醒并保活运行。"""
         self._terminated = False
-        _ACTIVE_ADAPTERS[self._adapter_id()] = self
+        aid = self._adapter_id()
+        prev = _ACTIVE_ADAPTERS.get(aid)
+        if prev is not None and prev is not self:
+            logger.warning(
+                "[mc_numen_bridge:adapter] 检测到同 ID 旧实例 %s 仍在运行，先清理旧实例再启动",
+                aid,
+            )
+            try:
+                await prev.terminate()
+            except Exception:
+                pass
+        _ACTIVE_ADAPTERS[aid] = self
         await self._notify_activation()
         await self._load_server_config_async()
 

@@ -380,7 +380,29 @@ class McBridge(McpMixin, ChatListenerMixin, InjectMixin, PanelApiMixin, Star):
         ids_str = ", ".join(str(e.get("id") or PLATFORM_ADAPTER_NAME) for e in changed_targets)
         return ("saved", f"已同步保存到未启用的独立平台配置：{ids_str}")
 
-    async def _ensure_native_adapter_from_bridge(self, *, overwrite: bool = False) -> tuple[str, str]:
+    @staticmethod
+    def _is_platform_manager_initialized(pm) -> bool:
+        """判断 PlatformManager 是否已完成冷启动初始化。
+
+        AstrBot 启动顺序为先 PluginManager.reload()、后 PlatformManager.initialize()。
+        冷启动期间 PlatformManager 尚未初始化（platform_insts 与 _inst_map 均为空），
+        此时仅写入并保存平台配置，交由随后的 PlatformManager.initialize() 统一加载，
+        避免同一适配器被实例化两次并触发公屏监听端口冲突。
+        """
+        insts = getattr(pm, "platform_insts", None)
+        if isinstance(insts, (list, tuple)) and len(insts) > 0:
+            return True
+        inst_map = getattr(pm, "_inst_map", None)
+        if isinstance(inst_map, dict) and len(inst_map) > 0:
+            return True
+        return False
+
+    async def _ensure_native_adapter_from_bridge(
+        self,
+        *,
+        overwrite: bool = False,
+        reload_now: bool = True,
+    ) -> tuple[str, str]:
         """根据当前借壳桥接配置，自动新增、启用或覆盖同步 minecraft_numen 消息平台实例。
 
         返回 ``(action, detail)``：
@@ -412,7 +434,7 @@ class McBridge(McpMixin, ChatListenerMixin, InjectMixin, PanelApiMixin, Star):
                 enabled_item = next((x for x in existing if bool(x.get("enable", False))), None)
                 if enabled_item is not None:
                     aid = str(enabled_item.get("id") or PLATFORM_ADAPTER_NAME)
-                    if self._resolve_active_adapter() is None:
+                    if reload_now and self._resolve_active_adapter() is None:
                         await self._stop_bridge_loops()
                         await self._reload_platform_entry(pm, enabled_item)
                         self._note("config", f"已重新加载独立平台 {aid}")
@@ -425,7 +447,8 @@ class McBridge(McpMixin, ChatListenerMixin, InjectMixin, PanelApiMixin, Star):
                 target["enable"] = True
                 target.update(self._build_shared_adapter_fields_from_bridge())
                 await _save_astrbot_config()
-                await self._reload_platform_entry(pm, target)
+                if reload_now:
+                    await self._reload_platform_entry(pm, target)
                 self._note("config", f"已同步借壳配置并启用独立平台 {aid}")
                 logger.info("[mc_numen_bridge] 已同步借壳配置并自动启用独立平台 %s", aid)
                 return ("enabled", f"已同步借壳配置并自动启用独立平台 {aid}（session_mode={target['session_mode']}）")
@@ -437,7 +460,8 @@ class McBridge(McpMixin, ChatListenerMixin, InjectMixin, PanelApiMixin, Star):
                 new_cfg = self._build_adapter_config_from_bridge(aid)
                 target.update(new_cfg)
                 await _save_astrbot_config()
-                await self._reload_platform_entry(pm, target)
+                if reload_now:
+                    await self._reload_platform_entry(pm, target)
                 self._note("config", f"已将借壳配置同步覆盖到独立平台 {aid}")
                 logger.info(
                     "[mc_numen_bridge] 已将借壳配置同步覆盖到独立平台 %s（session_mode=%s）",
@@ -463,7 +487,8 @@ class McBridge(McpMixin, ChatListenerMixin, InjectMixin, PanelApiMixin, Star):
             entry = self._build_adapter_config_from_bridge(adapter_id)
             platforms.append(entry)
             await _save_astrbot_config()
-            await self._reload_platform_entry(pm, entry)
+            if reload_now:
+                await self._reload_platform_entry(pm, entry)
             self._note("config", f"已自动新增并启用独立平台 {adapter_id}")
             logger.info(
                 "[mc_numen_bridge] 已根据借壳桥接配置自动新增并启用独立平台 %s（session_mode=%s）",
@@ -620,7 +645,12 @@ class McBridge(McpMixin, ChatListenerMixin, InjectMixin, PanelApiMixin, Star):
             await self._sync_native_adapter_to_bridge_config(existing_adapter)
         await self._apply_run_mode()
         if self._str("run_mode").lower() == "adapter":
-            action, detail = await self._ensure_native_adapter_from_bridge(overwrite=False)
+            pm = getattr(self.context, "platform_manager", None)
+            pm_ready = self._is_platform_manager_initialized(pm) if pm is not None else False
+            action, detail = await self._ensure_native_adapter_from_bridge(
+                overwrite=False,
+                reload_now=pm_ready,
+            )
             if action in ("created", "enabled"):
                 logger.info("[mc_numen_bridge] %s", detail)
         if not self._bridge_active:

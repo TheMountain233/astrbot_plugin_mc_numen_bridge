@@ -194,11 +194,12 @@ MIT © TheMountain233，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.j
    - **手动新增**：也可以直接到 AstrBot WebUI **消息平台 → 新增适配器** 中选择 **Minecraft (Numen)**（类型 `minecraft_numen`），自行填写 `companion_name`、`owner_mc_name`、`self_mc_name` 与 MCP / 公屏监听配置，并选择 `session_mode`（`private` 或 `group`）。
 2. 保存并启用该平台实例。插件默认的 `run_mode=auto`（或 `adapter`）会自动停止借壳模式的轮询和 8766 端口监听，避免抢占冲突；**桥接面板**会自动切换为监控这个独立平台实例。
 3. **跨平台共享人格与记忆（配合「我会永远陪着你」+「我会牢牢记住你」）**：
+   - 请确保「我会永远陪着你」（`astrbot_plugin_private_companion`）已更新至 **`v7.7.0` 及以上**（`v7.6.x` 及更早版本仅放行内置白名单平台，不会在「陪伴小屋 → 账号与会话 → Bot 账号」中显示 `minecraft_numen` 或 `WebChat`）；
    - 在 AstrBot 为 `minecraft_numen` 平台实例绑定与 QQ 相同的**人格 / 角色（Persona / Role）**；
    - 在「我会永远陪着你」（`astrbot_plugin_private_companion`）中将 `minecraft_numen` 设为 `private` 会话并启用**跨平台私聊账号关联**（Account Link），将你的 QQ 主账号与 MC 账号（即 `owner_mc_name` 对应的无冒号 ID）归入同一关联组（`scopes` 包含 `context`、`settings`、`identity`、`proactive`、`memory`）；
    - 「我会牢牢记住你」（`astrbot_plugin_memory_companion`）会自动按 `mc-` 消息 ID 前缀将游戏内记忆归类为 `minecraft` 来源，并在同一主账号关联组内与 QQ 共享长期记忆与陪伴状态。
 
-> 说明：独立平台适配器在 `private` 模式下可完整参与「我会永远陪着你」的跨平台账号关联（`account_link`），且提供稳定一致的 `platform.get_client() is event.client` 句柄与原生 `send_by_session()` 主动发消息支持；玩家 ID 自动清洗不含冒号与空白。
+> 说明：独立平台适配器在 `private` 模式下可完整参与「我会永远陪着你」（`v7.7.0+`）的跨平台账号关联（`account_link`），且提供稳定一致的 `platform.get_client() is event.client` 句柄与原生 `send_by_session()` 主动发消息支持；玩家 ID 自动清洗不含冒号与空白。
 
 ### 独立平台模式注意事项（必看）
 

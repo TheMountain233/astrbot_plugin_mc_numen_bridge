@@ -1477,6 +1477,70 @@ class TestWorldContextTagging(unittest.IsolatedAsyncioTestCase):
 
         await bridge.terminate()
 
+    async def test_initialize_cold_boot_avoids_double_load_while_hot_reload_reloads(self):
+        """冷启动期间 PlatformManager 尚未初始化，initialize() 不应提前 reload 导致重复加载；热重载时正常 reload。"""
+
+        class _SaveableDict(dict):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                self.save_calls = 0
+
+            def save_config(self):
+                self.save_calls += 1
+
+        # Case 1: Cold boot (platform_insts and _inst_map both empty)
+        astrbot_cfg = _SaveableDict(platform=[
+            {"id": "minecraft_numen", "type": "minecraft_numen", "enable": True},
+        ])
+        reloaded_cold = []
+
+        class _ColdBootPM:
+            def __init__(self):
+                self.astrbot_config = astrbot_cfg
+                self.platforms_config = astrbot_cfg["platform"]
+                self.platform_insts = []
+                self._inst_map = {}
+
+            def get_insts(self):
+                return self.platform_insts
+
+            async def reload(self, entry: dict):
+                reloaded_cold.append(dict(entry))
+
+        bridge_cold, ctx_cold = _make_bridge(
+            run_mode="adapter",
+            chat_listen_enabled=False,
+            wake_interval_seconds=0,
+        )
+        ctx_cold.platform_manager = _ColdBootPM()
+        bridge_cold._load_server_config_async = AsyncMock()
+        await bridge_cold.initialize()
+        self.assertEqual(reloaded_cold, [])
+        await bridge_cold.terminate()
+
+        # Case 2: Hot reload after AstrBot startup (platform_insts already has e.g. WebChatAdapter)
+        reloaded_hot = []
+
+        class _HotReloadPM(_ColdBootPM):
+            def __init__(self):
+                super().__init__()
+                self.platform_insts = [types.SimpleNamespace(meta=lambda: types.SimpleNamespace(name="webchat", id="webchat"))]
+
+            async def reload(self, entry: dict):
+                reloaded_hot.append(dict(entry))
+
+        bridge_hot, ctx_hot = _make_bridge(
+            run_mode="adapter",
+            chat_listen_enabled=False,
+            wake_interval_seconds=0,
+        )
+        ctx_hot.platform_manager = _HotReloadPM()
+        bridge_hot._load_server_config_async = AsyncMock()
+        await bridge_hot.initialize()
+        self.assertEqual(len(reloaded_hot), 1)
+        self.assertEqual(reloaded_hot[0]["id"], "minecraft_numen")
+        await bridge_hot.terminate()
+
 
 if __name__ == "__main__":
     unittest.main()
