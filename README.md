@@ -195,6 +195,13 @@ MIT © TheMountain233，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.j
 
 > 说明：独立平台适配器在 `private` 模式下可完整参与「我会永远陪着你」的跨平台账号关联（`account_link`），且提供稳定一致的 `platform.get_client() is event.client` 句柄与原生 `send_by_session()` 主动发消息支持；玩家 ID 自动清洗不含冒号与空白。
 
+### 独立平台模式注意事项（必看）
+
+- **`private` 与 `group` 的记忆边界**：跨平台账号关联（`account_link`）仅支持私聊（`session_mode = private`）。如果改选 `group`，所有 MC 消息进入独立虚拟群 `minecraft_numen:GroupMessage:<mc_group_id>`，受陪伴/记忆插件的**群聊与私聊强隔离**约束，AI 在群里不会自动继承你的 QQ 私聊身份，回 QQ 私聊也查不到 MC 群里的经历。
+- **为什么 `owner_qq` / `friend_bindings` 不对独立平台生效**：AstrBot 与陪伴/记忆插件按 `平台:会话类型:用户ID` 区分账号，独立平台以 `minecraft_numen` 为平台名，即使把用户 ID 写成 QQ 号也不会与 QQ 平台自动合并，必须通过「我会永远陪着你」的 `account_link` 显式关联一次（长期生效）。如果你未安装「我会永远陪着你」且想直接和 QQ 合并会话，请继续使用**借壳桥接模式**。
+- **和 QQ 好友联机后的识别边界**：在私聊互通模式下（独立平台 `private` 或借壳假私聊），好友在 MC 公屏的发言只作为旁观内容记入**你的**私聊记忆。玩完后**你**回 QQ 聊起“刚才和某好友在 MC 一起干的事”，AI 都记得；但**好友用她自己的 QQ 私聊 AI 时**，受不同用户私聊严格隔离的隐私保护限制，AI 不会自动认出对方就是 MC 里的那位玩家，也不会把你私聊里的联机经历同步给好友。
+- **多整合包 / 同名存档防串台**：保持 `world_tag_enabled = true` 并运行 `pc/mc-chat.ps1`，脚本会自动识别版本/整合包目录名与 `latest.log` 中的存档/服务器名，注入 `[MC·整合包 / 存档]`（如 `[MC·机械动力 / 新的世界]`）与切档分界提示；存档专属坐标/箱子等硬数据建议优先让 AI 用 `numen_memory` 保存在当前存档本地。
+
 ## 与陪伴插件联动（借壳模式可选）
 
 如果在**借壳桥接模式**下同时使用「我会永远陪着你」（private_companion）：

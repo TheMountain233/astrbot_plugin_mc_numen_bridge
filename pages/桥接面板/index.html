@@ -1062,7 +1062,10 @@
             <option value="bridge">bridge · 强制借壳桥接（始终复用 QQ/OneBot 会话）</option>
             <option value="adapter">adapter · 仅独立平台（暂停借壳轮询与 8766 端口，由消息平台接管）</option>
           </select>
-          <div class="hint">若已在 AstrBot「消息平台 → 新增适配器」启用 <code>minecraft_numen</code>，本面板会自动监控该适配器的连接与日志；适配器自身参数请在「消息平台」页面修改。</div>
+          <div class="hint">
+            若已在 AstrBot「消息平台 → 新增适配器」启用 <code>minecraft_numen</code>，本面板会自动监控该适配器的连接与日志；适配器自身参数请在「消息平台」页面修改。<br />
+            <strong>注意：</strong>独立平台需选 <code>session_mode=private</code> 并在「我会永远陪着你」做一次跨平台账号关联（<code>account_link</code>）才会与 QQ 共享人格和记忆（选 <code>group</code> 时记忆与 QQ 私聊隔离）；下方 <code>owner_qq</code> / <code>bot_self_id</code> / <code>platform_id</code> 与好友对照表仅作用于借壳桥接模式，未装陪伴插件且想直接与 QQ 合并会话请用借壳模式。
+          </div>
         </div>
 
         <div class="two">
@@ -1310,7 +1313,10 @@
         <div class="field">
           <div class="field-label-row"><label for="friend_bindings">好友对照表（一行一条：QQ号 = MC 名）</label><span class="key-code">friend_bindings</span></div>
           <textarea id="friend_bindings" rows="4" placeholder="123456789 = Steve"></textarea>
-          <div class="hint">对照表里的 QQ 发来私聊会以本人身份接入对话，只在 QQ 里回，不自动发到 MC 公屏；公屏里该玩家的发言也不会转回 QQ。支持 <code>#</code> 注释行与逗号/换行分隔，最多 20 条，默认留空。</div>
+          <div class="hint">
+            对照表里的 QQ 发来私聊会以本人身份接入对话，只在 QQ 里回，不自动发到 MC 公屏；公屏里该玩家的发言也不会转回 QQ。支持 <code>#</code> 注释行与逗号/换行分隔，最多 20 条，默认留空。<br />
+            <strong>注意：</strong>本组配置仅作用于借壳桥接模式；且受私聊隐私隔离限制，联机公屏旁观内容只记入你的私聊记忆，好友用自己 QQ 私聊 AI 时不会自动认出其 MC 身份或同步你私聊里的联机经历。
+          </div>
         </div>
       </div>
 
