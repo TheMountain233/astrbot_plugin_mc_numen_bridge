@@ -5,16 +5,14 @@
 from __future__ import annotations
 
 import asyncio
-import hmac
 import time
 
 from aiohttp import web
 
 from astrbot.api import logger
 
-from .constants import (
-    _CHAT_LINE_RE, _SAY_LINE_RE, _BARE_NAME_RE, _ARROW_ECHO_RE,
-)
+from .core.chat_parser import parse_chat_payload
+from .core.utils import is_loopback_host, verify_bridge_token
 
 
 class ChatListenerMixin:
@@ -25,22 +23,12 @@ class ChatListenerMixin:
             return False
         if self._str("chat_listen_token"):
             return False
-        host = (self._str("chat_listen_host") or "127.0.0.1").strip().lower()
-        return host not in ("127.0.0.1", "localhost", "::1")
+        host = self._str("chat_listen_host") or "127.0.0.1"
+        return not is_loopback_host(host)
 
     def _verify_chat_token(self, req) -> bool:
         """校验可选的公屏监听令牌；未配置令牌时直接放行。"""
-        expected = self._str("chat_listen_token")
-        if not expected:
-            return True
-        got = (req.headers.get("X-Bridge-Token") or "").strip()
-        if not got:
-            auth = (req.headers.get("Authorization") or "").strip()
-            if auth[:7].lower() == "bearer ":
-                got = auth[7:].strip()
-        if not got:
-            return False
-        return hmac.compare_digest(got, expected)
+        return verify_bridge_token(req.headers, self._str("chat_listen_token"))
 
     async def _start_web(self):
         try:
@@ -83,45 +71,23 @@ class ChatListenerMixin:
             return web.json_response({"ok": False, "error": "bad json"}, status=400)
         if not isinstance(data, dict):
             return web.json_response({"ok": False, "error": "bad json"}, status=400)
-        line = str(data.get("line") or "").strip()
-        name = str(data.get("name") or "").strip()[:32]
-        text = str(data.get("text") or "").strip()
-        if line:
-            match = _CHAT_LINE_RE.match(line)
-            if match:
-                name = match.group(1).strip()[:32]
-                text = match.group(2).strip()[:500]
-            else:
-                say = _SAY_LINE_RE.match(line)
-                if say:
-                    name = say.group(1).strip()[:32]
-                    text = say.group(2).strip()[:500]
-                else:
-                    name = ""
-                    text = line[:500]
-        self_name = self._str("self_mc_name").casefold()
-        owner = self._str("owner_mc_name").casefold()
-        if not name:
-            bare = _BARE_NAME_RE.match(text)
-            if bare:
-                candidate = bare.group(1).strip().casefold()
-                if candidate == self_name:
-                    return web.json_response({"ok": True, "ignored": "self"})
-                if owner and candidate == owner:
-                    name = bare.group(1).strip()[:32]
-                    text = bare.group(2).strip()[:500]
-        if not text:
-            return web.json_response({"ok": False, "error": "empty line"}, status=400)
-        if name and name.casefold() == self_name:
-            return web.json_response({"ok": True, "ignored": "self"})
-        # Numen 的「你 → Hikari：…」是转述行，和 <query> 轮询重复，直接丢掉
-        arrow = _ARROW_ECHO_RE.match(text)
-        if arrow:
-            target = arrow.group(1).strip().casefold()
-            if target in {self_name, self._str("companion_name").casefold()} - {""}:
-                return web.json_response({"ok": True, "ignored": "query_echo"})
-        shown = f"{name}: {text}" if name else f"〔系统〕{text}"
-        is_owner = bool(name and owner and name.casefold() == owner)
+
+        world_info = self._update_world_from_payload(data)
+        if str(data.get("type") or "").strip().lower() == "world_update":
+            return web.json_response({"ok": True, "world_updated": True, "world": world_info})
+
+        parsed = parse_chat_payload(
+            data,
+            self_mc_name=self._str("self_mc_name"),
+            owner_mc_name=self._str("owner_mc_name"),
+            companion_name=self._str("companion_name"),
+        )
+        if parsed.error:
+            return web.json_response({"ok": False, "error": parsed.error}, status=400)
+        if parsed.ignored_reason:
+            return web.json_response({"ok": True, "ignored": parsed.ignored_reason})
+
+        name, text, shown, is_owner = parsed.name, parsed.text, parsed.shown, parsed.is_owner
         if self._bool("mc_group_enabled"):
             # 群会话模式：谁说的就是谁发的，每条单独进群、带名字，不攒批
             if is_owner:

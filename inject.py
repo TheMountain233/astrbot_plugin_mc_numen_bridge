@@ -13,24 +13,95 @@ from astrbot.api.event import AstrMessageEvent
 from astrbot.api.message_components import Plain
 from astrbot.api.platform import AstrBotMessage, Group, MessageMember, MessageType
 
-from .constants import _MC_SCENE_HINT
+from .constants import PLATFORM_ADAPTER_NAME, _MC_SCENE_HINT
+from .core.say_service import (
+    MC_SAY_INTERVAL,
+    MC_SAY_MAX_LEN,
+    build_say_lua_code,
+    clean_for_mc,
+    parse_say_receipt,
+    split_mc_chunks,
+)
+from .core.world_context import WorldContextTracker, build_world_scene_addon
 
 
 class InjectMixin:
 
+    def _get_world_tracker(self) -> WorldContextTracker:
+        tracker = getattr(self, "_world_tracker", None)
+        if tracker is None:
+            tracker = WorldContextTracker()
+            self._world_tracker = tracker
+        return tracker
+
+    def _current_world_info(self) -> dict:
+        return self._get_world_tracker().resolve(
+            manual_pack=self._str("world_pack_name"),
+            manual_world=self._str("world_name"),
+        )
+
+    def _update_world_from_payload(self, data: dict) -> dict:
+        changed, prev_label, new_label = self._get_world_tracker().update_from_payload(data)
+        if changed and new_label:
+            msg = f"世界切换：{prev_label} → {new_label}" if prev_label else f"当前世界：{new_label}"
+            self._note("world", msg)
+            logger.info("[mc_numen_bridge] %s", msg)
+        return self._current_world_info()
+
+    def _decorate_world_text(self, text: str, *, wakeup: bool = False) -> str:
+        return self._get_world_tracker().decorate_message(
+            text,
+            manual_pack=self._str("world_pack_name"),
+            manual_world=self._str("world_name"),
+            enabled=self._bool("world_tag_enabled"),
+        )
+
+    def _build_world_scene_addon(self) -> str:
+        if not self._bool("world_tag_enabled"):
+            return ""
+        info = self._current_world_info()
+        return build_world_scene_addon(
+            info["pack"],
+            info["world"],
+            server_mode=info["server_mode"],
+            prefix_enabled=True,
+        )
+
     async def _on_llm_request_impl(self, event, req):
-        """MC 群窗口的请求：往 system prompt 里加一段现场提示。"""
+        """MC 群窗口、原生 minecraft_numen 平台或借壳 MC 私聊轮次：追加现场与当前世界提示。"""
         try:
-            if not self._bool("mc_group_enabled"):
+            plat_getter = getattr(event, "get_platform_name", None)
+            plat_name = str(plat_getter() or "") if callable(plat_getter) else ""
+            is_native_mc = plat_name == PLATFORM_ADAPTER_NAME
+            is_mc_group = False
+            if not is_native_mc and self._bool("mc_group_enabled"):
+                umo = str(getattr(event, "unified_msg_origin", "") or "")
+                is_mc_group = umo.endswith(":GroupMessage:" + self._mc_group_id())
+            get_extra = getattr(event, "get_extra", None)
+            is_mc_bridge_turn = bool(get_extra("mc_bridge")) if callable(get_extra) else False
+
+            if not (is_native_mc or is_mc_group or is_mc_bridge_turn):
                 return
-            umo = str(getattr(event, "unified_msg_origin", "") or "")
-            if not umo.endswith(":GroupMessage:" + self._mc_group_id()):
-                return
+
+            runtime = self
+            if is_native_mc:
+                active = getattr(self, "_resolve_active_adapter", lambda: None)()
+                if active is not None:
+                    runtime = active
+
             current = str(getattr(req, "system_prompt", "") or "")
-            hint = self._str("mc_scene_prompt") or _MC_SCENE_HINT
-            if hint in current:
+            blocks: list[str] = []
+            if is_native_mc or is_mc_group:
+                hint = runtime._str("mc_scene_prompt") or self._str("mc_scene_prompt") or _MC_SCENE_HINT
+                if hint and hint not in current:
+                    blocks.append(hint)
+            world_addon = runtime._build_world_scene_addon()
+            if world_addon and world_addon not in current:
+                blocks.append(world_addon)
+            if not blocks:
                 return
-            req.system_prompt = (current + "\n\n" + hint) if current else hint
+            joined = "\n\n".join(blocks)
+            req.system_prompt = (current + "\n\n" + joined) if current else joined
         except Exception:
             pass
 
@@ -72,14 +143,15 @@ class InjectMixin:
         if not owner_qq or not bot_id:
             logger.warning("[mc_numen_bridge] 未配置 owner_qq / bot_self_id，游戏里的话没接进来")
             return
+        send_text = self._decorate_world_text(text, wakeup=wakeup)
         use_group = self._bool("mc_group_enabled") if group is None else bool(group)
         self._msg_seq = getattr(self, "_msg_seq", 0) + 1
         msg = AstrBotMessage()
         msg.self_id = bot_id
         msg.message_id = f"mc-{int(time.time() * 1000)}-{self._msg_seq}"
         msg.sender = MessageMember(user_id=uid, nickname=str(sender_name or ""))
-        msg.message = [Plain(text)]
-        msg.message_str = text
+        msg.message = [Plain(send_text)]
+        msg.message_str = send_text
         msg.timestamp = int(time.time())
         if use_group:
             gid = self._mc_group_id()
@@ -95,7 +167,7 @@ class InjectMixin:
         event.set_extra("mc_bridge", True)
         if wakeup:
             event.set_extra("mc_bridge_wakeup", True)
-            event.set_extra("mc_bridge_wake_text", " ".join(text.split()))
+            event.set_extra("mc_bridge_wake_text", " ".join(send_text.split()))
         if use_group:
             # 群聊有概率/冷却门槛；游戏里来的话当成被点名（@），每次必醒。
             # 只点亮 is_wake 会被群聊身份校验挡掉、没人接话（0.5.3 实测），先保持必醒。
@@ -107,7 +179,7 @@ class InjectMixin:
         self._note(kind, summary)
         logger.info("[mc_numen_bridge] %s message_id=%s who=%s len=%d way=%s",
                     "定时唤醒进来了" if wakeup else "游戏里的话进来了",
-                    msg.message_id, uid, len(text), "group" if use_group else "private")
+                    msg.message_id, uid, len(send_text), "group" if use_group else "private")
 
     async def _wake_loop(self):
         while not self._terminated:
@@ -187,70 +259,41 @@ class InjectMixin:
     @staticmethod
     def _clean_for_mc(text: str) -> str:
         """发送进游戏前做轻量清洗：去 Markdown 标记并折叠多余空白。"""
-        s = str(text or "")
-        if not s.strip():
-            return ""
-        # 代码块保留内容，去围栏和语言标识
-        s = re.sub(r"```[a-zA-Z0-9_+-]*\s*\n?(.*?)```", r"\1", s, flags=re.S)
-        # 图片与链接：保留可读文案
-        s = re.sub(r"!\[([^\]]*)\]\([^)]+\)", r"\1", s)
-        s = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", s)
-        # 行内代码
-        s = re.sub(r"`([^`]+)`", r"\1", s)
-        # 标题、引用、无序列表前缀
-        s = re.sub(r"(?m)^\s{0,3}#{1,6}\s+", "", s)
-        s = re.sub(r"(?m)^\s*>\s?", "", s)
-        s = re.sub(r"(?m)^\s*[-*+]\s+", "", s)
-        # 粗体 / 删除线 / 斜体（避免误伤下划线标识符如 iron_sword）
-        s = re.sub(r"\*\*(.+?)\*\*", r"\1", s, flags=re.S)
-        s = re.sub(r"__(.+?)__", r"\1", s, flags=re.S)
-        s = re.sub(r"~~(.+?)~~", r"\1", s, flags=re.S)
-        s = re.sub(r"(?<!\*)\*([^\s*](?:.*?[^\s*])?)\*(?!\*)", r"\1", s)
-        s = re.sub(r"(?<![A-Za-z0-9_])_([^\s_](?:.*?[^\s_])?)_(?![A-Za-z0-9_])", r"\1", s)
-        return " ".join(s.split()).strip()
+        return clean_for_mc(text)
 
     @classmethod
-    def _split_mc_chunks(cls, text: str, max_len: int = 200) -> list[str]:
+    def _split_mc_chunks(cls, text: str, max_len: int = MC_SAY_MAX_LEN) -> list[str]:
         """按安全长度分段，优先在句末标点、逗号/顿号、空白处切分。"""
-        cleaned = cls._clean_for_mc(text)
-        if not cleaned:
-            return []
-        limit = max(1, int(max_len))
-        if len(cleaned) <= limit:
-            return [cleaned]
-        sentence_seps = ("。", "！", "？", "；", ".", "!", "?", ";")
-        clause_seps = ("，", "、", "：", ",", ":")
-        min_pos = max(1, limit // 4)
-        chunks: list[str] = []
-        rest = cleaned
-        while len(rest) > limit:
-            window = rest[:limit]
-            cut = 0
-            # 第一轮：优先在窗口后 3/4 区域按 句号 -> 逗号 -> 空白 切分
-            for seps, keep_sep in ((sentence_seps, True), (clause_seps, True), ((" ",), False)):
-                pos = max((window.rfind(ch) for ch in seps), default=-1)
-                if pos >= min_pos:
-                    cut = pos + 1 if keep_sep else pos
-                    break
-            # 第二轮：回退到窗口内任意可见标点/空白
-            if cut <= 0:
-                for seps, keep_sep in ((sentence_seps, True), (clause_seps, True), ((" ",), False)):
-                    pos = max((window.rfind(ch) for ch in seps), default=-1)
-                    if pos > 0:
-                        cut = pos + 1 if keep_sep else pos
-                        break
-            if cut <= 0:
-                cut = limit
-            piece = rest[:cut].strip()
-            if piece:
-                chunks.append(piece)
-            rest = rest[cut:].lstrip()
-        if rest:
-            chunks.append(rest)
-        return chunks
+        return split_mc_chunks(text, max_len=max_len)
+
+    async def _send_text_to_game(self, text: str, *, note_prefix: str = "") -> tuple[list[str], str]:
+        """按当前 say_mode 清洗分段并发送到游戏，返回 (已发送分段列表, 实际发送模式)。"""
+        chunks = self._split_mc_chunks(text, max_len=self._MC_SAY_MAX_LEN)
+        if not chunks:
+            return [], ""
+        use_command = self._str("say_mode").lower() != "tool"
+        companion = self._str("companion_name")
+        used_modes: list[str] = []
+        for idx, chunk in enumerate(chunks):
+            if idx > 0:
+                await asyncio.sleep(self._MC_SAY_INTERVAL)
+            said = False
+            if use_command:
+                said = await self._say_chunk_via_command(chunk)
+                if said:
+                    used_modes.append("command")
+            if not said:
+                await self._tool("say", {"companion": companion, "text": chunk}, timeout=20)
+                used_modes.append("tool(fallback)" if use_command else "tool")
+        suffix = f" (+{len(chunks) - 1}段)" if len(chunks) > 1 else ""
+        self._note("say", f"{note_prefix}{chunks[0][:76]}{suffix}")
+        return chunks, ", ".join(dict.fromkeys(used_modes))
 
     async def _forward_to_game_impl(self, event: AstrMessageEvent):
         if not event.get_extra("mc_bridge"):
+            return
+        # 原生 minecraft_numen 平台适配器由 MinecraftNumenEvent.send() 自行发回游戏，不在这里截链
+        if event.get_extra("mc_bridge_native_adapter"):
             return
         # 只回从游戏里来的话：QQ 里发的话不该被念进公屏。
         mid = str(getattr(getattr(event, "message_obj", None), "message_id", "") or "")
@@ -279,24 +322,11 @@ class InjectMixin:
         event.set_extra("_mc_bridge_replied", True)
         if not text:
             return
-        chunks = self._split_mc_chunks(text, max_len=self._MC_SAY_MAX_LEN)
-        if not chunks:
-            return
-        use_command = self._str("say_mode").lower() != "tool"
-        companion = self._str("companion_name")
         try:
-            for idx, chunk in enumerate(chunks):
-                if idx > 0:
-                    await asyncio.sleep(self._MC_SAY_INTERVAL)
-                said = False
-                if use_command:
-                    said = await self._say_chunk_via_command(chunk)
-                if not said:
-                    await self._tool("say", {"companion": companion,
-                                             "text": chunk}, timeout=20)
-            self._note("say", chunks[0][:80] + (f" (+{len(chunks) - 1}段)" if len(chunks) > 1 else ""))
-            logger.info("[mc_numen_bridge] 回复已说进游戏 len=%d chunks=%d",
-                        len(text), len(chunks))
+            chunks, _ = await self._send_text_to_game(text)
+            if chunks:
+                logger.info("[mc_numen_bridge] 回复已说进游戏 len=%d chunks=%d",
+                            len(text), len(chunks))
         except Exception as exc:
             logger.warning("[mc_numen_bridge] 说进游戏失败 error_type=%s error=%s",
                            type(exc).__name__, str(exc)[:160])
@@ -304,40 +334,14 @@ class InjectMixin:
     @staticmethod
     def _parse_say_receipt(receipt: str) -> tuple[bool, str]:
         """解析 Numen Lua 回执：兼容 `returned: OK:` / `OK:` 与尾部附带的 `<runtime_state>`。"""
-        raw = str(receipt or "")
-        # Numen ExternalBrain.afterProgram() 会在回执末尾追加事件块和 <runtime_state>
-        head = re.split(r"<\s*(?:runtime_state|query|event)\b", raw, maxsplit=1, flags=re.I)[0]
-        for line in head.splitlines():
-            s = line.strip()
-            if not s:
-                continue
-            m = re.match(r"^(?:returned:\s*)?(OK|ERR):(.*)$", s)
-            if m:
-                tag, detail = m.group(1), m.group(2).strip()
-                return (tag == "OK", detail)
-        lines = [ln.strip() for ln in head.splitlines() if ln.strip()]
-        return (False, lines[-1] if lines else "")
+        return parse_say_receipt(receipt)
 
     async def _say_chunk_via_command(self, chunk: str) -> bool:
         """单段文本用 /say 发到真公屏；依据 MCP isError 与 OK:/ERR: 前缀判断成败。"""
         one_line = " ".join(str(chunk).splitlines()).strip()
         if not one_line:
             return False
-        escaped = (one_line.replace("\\", "\\\\").replace('"', '\\"')
-                   .replace("\n", "\\n").replace("\r", "\\r").replace("\0", ""))
-        code = (
-            'local ok, res = pcall(minecraft.run_command, "say ' + escaped + '")\n'
-            'if not ok then\n'
-            '  local msg = type(res) == "table" and (res.message or res.kind) or res\n'
-            '  return "ERR:" .. tostring(msg)\n'
-            'end\n'
-            'if type(res) == "table" and res.success == false then\n'
-            '  local msg = res.error or (res.output and table.concat(res.output, " ")) or "command failed"\n'
-            '  return "ERR:" .. tostring(msg)\n'
-            'end\n'
-            'local out = (type(res) == "table" and res.output and table.concat(res.output, " ")) or "ok"\n'
-            'return "OK:" .. tostring(out)'
-        )
+        code = build_say_lua_code(one_line)
         try:
             receipt = await self._tool("Lua", {
                 "companion": self._str("companion_name"),
@@ -380,6 +384,9 @@ class InjectMixin:
             "text": str(text)[:200],
         })
 
-    _MC_SAY_MAX_LEN = 200
-    _MC_SAY_INTERVAL = 0.3
-    _WAKE_TEXT = "定时唤醒：去做点什么，不要干杵着。若之前已有命令或目标，则继续遵循。"
+    _MC_SAY_MAX_LEN = MC_SAY_MAX_LEN
+    _MC_SAY_INTERVAL = MC_SAY_INTERVAL
+    _WAKE_TEXT = (
+        "定时唤醒：在mc里去找点事做，不要干杵着。若之前已有命令或目标，则继续遵循；"
+        "若本轮调用工具做了具体行动，回复里用一两句话简短交代做了什么与结果。"
+    )
