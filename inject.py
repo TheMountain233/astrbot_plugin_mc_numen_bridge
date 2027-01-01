@@ -301,6 +301,23 @@ class InjectMixin:
             logger.warning("[mc_numen_bridge] 说进游戏失败 error_type=%s error=%s",
                            type(exc).__name__, str(exc)[:160])
 
+    @staticmethod
+    def _parse_say_receipt(receipt: str) -> tuple[bool, str]:
+        """解析 Numen Lua 回执：兼容 `returned: OK:` / `OK:` 与尾部附带的 `<runtime_state>`。"""
+        raw = str(receipt or "")
+        # Numen ExternalBrain.afterProgram() 会在回执末尾追加事件块和 <runtime_state>
+        head = re.split(r"<\s*(?:runtime_state|query|event)\b", raw, maxsplit=1, flags=re.I)[0]
+        for line in head.splitlines():
+            s = line.strip()
+            if not s:
+                continue
+            m = re.match(r"^(?:returned:\s*)?(OK|ERR):(.*)$", s)
+            if m:
+                tag, detail = m.group(1), m.group(2).strip()
+                return (tag == "OK", detail)
+        lines = [ln.strip() for ln in head.splitlines() if ln.strip()]
+        return (False, lines[-1] if lines else "")
+
     async def _say_chunk_via_command(self, chunk: str) -> bool:
         """单段文本用 /say 发到真公屏；依据 MCP isError 与 OK:/ERR: 前缀判断成败。"""
         one_line = " ".join(str(chunk).splitlines()).strip()
@@ -310,7 +327,10 @@ class InjectMixin:
                    .replace("\n", "\\n").replace("\r", "\\r").replace("\0", ""))
         code = (
             'local ok, res = pcall(minecraft.run_command, "say ' + escaped + '")\n'
-            'if not ok then return "ERR:" .. tostring(res) end\n'
+            'if not ok then\n'
+            '  local msg = type(res) == "table" and (res.message or res.kind) or res\n'
+            '  return "ERR:" .. tostring(msg)\n'
+            'end\n'
             'if type(res) == "table" and res.success == false then\n'
             '  local msg = res.error or (res.output and table.concat(res.output, " ")) or "command failed"\n'
             '  return "ERR:" .. tostring(msg)\n'
@@ -328,14 +348,17 @@ class InjectMixin:
             logger.warning("[mc_numen_bridge] /say 失败，回退 say error_type=%s error=%s",
                            type(exc).__name__, str(exc)[:160])
             return False
-        lines = [ln.strip() for ln in str(receipt or "").splitlines() if ln.strip()]
-        last = lines[-1] if lines else ""
-        if last.startswith("OK:"):
+        # Numen 会在 Lua 回执后捎带执行期间到达的 <query>（且之后 get_events 不再重复给），顺手捞出避免漏听
+        try:
+            said, _ = self._owner_queries(receipt)
+            if said:
+                self._inject("\n".join(said), sender_name=self._str("owner_mc_name"))
+        except Exception:
+            pass
+        ok, detail = self._parse_say_receipt(receipt)
+        if ok:
             return True
-        if last.startswith("ERR:"):
-            logger.warning("[mc_numen_bridge] /say 返回错误，回退 say：%s", last[4:164])
-            return False
-        logger.warning("[mc_numen_bridge] /say 回执异常，回退 say：%s", last[:160])
+        logger.warning("[mc_numen_bridge] /say 回执失败或异常，回退 say：%s", detail[:160])
         return False
 
     async def _say_via_command(self, text: str) -> bool:

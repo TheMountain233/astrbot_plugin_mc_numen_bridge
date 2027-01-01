@@ -574,14 +574,40 @@ class TestCleaningChunkingAndSayCommand(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(chunks[0].endswith("。"))
 
     async def test_say_structured_ok_err_and_fallback_with_interval(self):
-        bridge, _ = _make_bridge(say_mode="command")
+        bridge, ctx = _make_bridge(say_mode="command")
 
-        # Reply starting with "error" still succeeds because Lua returns "OK:..."
-        bridge._tool = AsyncMock(return_value="OK:[Bot] error is fixed")
+        # Real Numen ScriptCall + ExternalBrain receipt format (with returned: prefix & trailing <runtime_state>)
+        real_numen_ok = (
+            "ok · 1 call · 0 s\n"
+            "returned: OK:[Bot] error is fixed\n"
+            '<query from="player@uuid (OwnerMC)">顺便帮我带组火把</query>\n'
+            "<runtime_state>\n"
+            "health=20\n"
+            "</runtime_state>"
+        )
+        bridge._tool = AsyncMock(return_value=real_numen_ok)
         ok = await bridge._say_chunk_via_command("error is fixed")
         self.assertTrue(ok)
+        # Piggybacked owner <query> during /say was recovered and injected
+        self.assertEqual(len(ctx.platform.events), 1)
+        self.assertEqual(ctx.platform.events[0].message_obj.message_str, "顺便帮我带组火把")
 
-        # Lua returning "ERR:..." triggers failure
+        # Real Numen receipt when pcall catches ApiError -> returned: ERR:... + <runtime_state>
+        real_numen_err = (
+            "ok · 1 call · 0 s\n"
+            "stderr:\n"
+            "line 1 minecraft.run_command: permission — denied\n"
+            "returned: ERR:the server does not let you use /say\n"
+            "<runtime_state>\n"
+            "</runtime_state>"
+        )
+        bridge._tool = AsyncMock(return_value=real_numen_err)
+        self.assertFalse(await bridge._say_chunk_via_command("hello"))
+
+        # Bare OK: / ERR: also still work
+        bridge._tool = AsyncMock(return_value="OK:[Bot] bare ok")
+        self.assertTrue(await bridge._say_chunk_via_command("bare ok"))
+
         bridge._tool = AsyncMock(return_value="ERR:permission denied")
         self.assertFalse(await bridge._say_chunk_via_command("hello"))
 
@@ -590,7 +616,7 @@ class TestCleaningChunkingAndSayCommand(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(await bridge._say_chunk_via_command("hello"))
 
         # Unstructured receipt without OK: triggers failure
-        bridge._tool = AsyncMock(return_value="some random text")
+        bridge._tool = AsyncMock(return_value="some random text\n<runtime_state></runtime_state>")
         self.assertFalse(await bridge._say_chunk_via_command("hello"))
 
         # Multi-chunk forward sleeps 0.3s between chunks and falls back per-chunk
