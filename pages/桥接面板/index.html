@@ -530,6 +530,67 @@
     background: var(--diamond-bg);
     color: var(--diamond);
   }
+  .scope-pill {
+    display: inline-flex;
+    align-items: center;
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 1.25;
+    padding: 1px 6px;
+    border-radius: 4px;
+    border: 1px solid transparent;
+    white-space: nowrap;
+  }
+  .scope-both {
+    background: var(--emerald-bg);
+    color: var(--emerald);
+    border-color: color-mix(in srgb, var(--emerald) 35%, transparent);
+  }
+  .scope-bridge-move {
+    background: var(--diamond-bg);
+    color: var(--diamond);
+    border-color: color-mix(in srgb, var(--diamond) 35%, transparent);
+  }
+  .scope-bridge-only {
+    background: var(--card);
+    color: var(--muted);
+    border-color: var(--line);
+  }
+  .scope-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 9px 12px;
+    margin-bottom: 12px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--line);
+    background: var(--card-soft);
+    font-size: 11.5px;
+    color: var(--muted);
+    line-height: 1.5;
+  }
+  .scope-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .mode-notice {
+    display: none;
+    padding: 10px 13px;
+    margin-bottom: 12px;
+    border-radius: var(--radius-sm);
+    border: 1px solid color-mix(in srgb, var(--diamond) 45%, transparent);
+    background: var(--diamond-bg);
+    color: var(--fg);
+    font-size: 12px;
+    line-height: 1.55;
+  }
+  .mode-notice.show { display: block; }
+  .mode-notice.standby {
+    border-color: color-mix(in srgb, var(--gold) 45%, transparent);
+    background: var(--gold-bg);
+  }
 
   /* 表单控件 */
   .field { margin-bottom: 12px; }
@@ -1036,6 +1097,16 @@
         <span class="panel-sub">修改后点击保存即可热应用 · 支持 Ctrl+S</span>
       </div>
 
+      <!-- 当前处于独立平台/待机模式时的顶部醒目提示 -->
+      <div class="mode-notice" id="modeNotice" role="status"></div>
+
+      <!-- 模式生效范围图例（一眼看懂哪项在哪个模式生效） -->
+      <div class="scope-legend" aria-label="配置项适用模式说明">
+        <span class="scope-legend-item"><span class="scope-pill scope-both">双模式生效</span> 借壳与独立平台均在此生效</span>
+        <span class="scope-legend-item"><span class="scope-pill scope-bridge-move">仅借壳</span> 借壳生效；独立平台请去「消息平台 → minecraft_numen」配同名项</span>
+        <span class="scope-legend-item"><span class="scope-pill scope-bridge-only">仅借壳 · 独立免填</span> 独立平台无需填写</span>
+      </div>
+
       <!-- 配置分组快速筛选 -->
       <div class="tabs" role="tablist" aria-label="配置分类">
         <button type="button" class="tab-btn active" data-tab="all">全部配置</button>
@@ -1056,7 +1127,7 @@
         </div>
 
         <div class="field">
-          <div class="field-label-row"><label for="run_mode">运行模式（借壳桥接 / 独立平台适配器）</label><span class="key-code">run_mode</span></div>
+          <div class="field-label-row"><label for="run_mode">运行模式（借壳桥接 / 独立平台适配器） <span class="scope-pill scope-both">双模式生效</span></label><span class="key-code">run_mode</span></div>
           <select id="run_mode">
             <option value="auto">auto · 自动（推荐：启用 minecraft_numen 平台适配器时自动让出）</option>
             <option value="bridge">bridge · 强制借壳桥接（始终复用 QQ/OneBot 会话）</option>
@@ -1070,57 +1141,64 @@
 
         <div class="two">
           <div class="field">
-            <div class="field-label-row"><label for="mcp_server_name">MCP 服务名</label><span class="key-code">mcp_server_name</span></div>
+            <div class="field-label-row"><label for="mcp_server_name">MCP 服务名 <span class="scope-pill scope-bridge-move">仅借壳</span></label><span class="key-code">mcp_server_name</span></div>
             <input type="text" id="mcp_server_name" />
-            <div class="hint">data/mcp_server.json 里 Numen 条目的名字</div>
+            <div class="hint">data/mcp_server.json 里 Numen 条目的名字；独立平台请去「消息平台 → minecraft_numen」配同名项。</div>
           </div>
           <div class="field">
-            <div class="field-label-row"><label for="companion_name">同伴名称</label><span class="key-code">companion_name</span></div>
+            <div class="field-label-row"><label for="companion_name">同伴名称 <span class="scope-pill scope-bridge-move">仅借壳</span></label><span class="key-code">companion_name</span></div>
             <input type="text" id="companion_name" />
-            <div class="hint">要驱动的同伴名或 id</div>
+            <div class="hint">要驱动的同伴名或 id；独立平台请去「消息平台 → minecraft_numen」配同名项。</div>
           </div>
         </div>
 
         <div class="field">
-          <div class="field-label-row"><label for="mcp_url">MCP 地址（可留空，读 mcp_server.json）</label><span class="key-code">mcp_url</span></div>
+          <div class="field-label-row"><label for="mcp_url">MCP 地址（可留空，读 mcp_server.json） <span class="scope-pill scope-bridge-move">仅借壳</span></label><span class="key-code">mcp_url</span></div>
           <input type="text" id="mcp_url" placeholder="http://192.168.x.x:8765/mcp" />
+          <div class="hint">借壳模式生效；独立平台请去「消息平台 → minecraft_numen」配同名项。</div>
         </div>
 
         <div class="field">
-          <div class="field-label-row"><label for="mcp_auth_token">鉴权令牌（留空不改；填 __CLEAR__ 清除）</label><span class="key-code">mcp_auth_token</span></div>
+          <div class="field-label-row"><label for="mcp_auth_token">鉴权令牌（留空不改；填 __CLEAR__ 清除） <span class="scope-pill scope-bridge-move">仅借壳</span></label><span class="key-code">mcp_auth_token</span></div>
           <div class="input-action-wrap">
             <input type="password" id="mcp_auth_token" autocomplete="off" placeholder="留空保持不变" />
             <button type="button" class="mini-btn" id="toggleTokenVis" title="显示或隐藏令牌">显示</button>
             <button type="button" class="mini-btn danger" id="markClearToken" title="填入 __CLEAR__，保存后清除已存令牌">标记清除</button>
           </div>
           <div class="hint" id="tokenHint"></div>
+          <div class="hint">借壳模式生效；独立平台请去「消息平台 → minecraft_numen」配同名项。</div>
         </div>
 
         <div class="two">
           <div class="field">
-            <div class="field-label-row"><label for="owner_qq">主人 QQ（注入用的会话）</label><span class="key-code">owner_qq</span></div>
+            <div class="field-label-row"><label for="owner_qq">主人 QQ（注入用的会话） <span class="scope-pill scope-bridge-only">仅借壳 · 独立免填</span></label><span class="key-code">owner_qq</span></div>
             <input type="text" id="owner_qq" />
+            <div class="hint">借壳模式用于冒充 QQ 私聊注入；独立平台无需填写（改用陪伴插件跨平台关联）。</div>
           </div>
           <div class="field">
-            <div class="field-label-row"><label for="bot_self_id">机器人 QQ</label><span class="key-code">bot_self_id</span></div>
+            <div class="field-label-row"><label for="bot_self_id">机器人 QQ <span class="scope-pill scope-bridge-only">仅借壳 · 独立免填</span></label><span class="key-code">bot_self_id</span></div>
             <input type="text" id="bot_self_id" />
+            <div class="hint">借壳模式用于填写 OneBot 机器人 QQ 号；独立平台无需填写。</div>
           </div>
         </div>
 
         <div class="two">
           <div class="field">
-            <div class="field-label-row"><label for="platform_id">平台 ID</label><span class="key-code">platform_id</span></div>
+            <div class="field-label-row"><label for="platform_id">平台 ID <span class="scope-pill scope-bridge-only">仅借壳 · 独立免填</span></label><span class="key-code">platform_id</span></div>
             <input type="text" id="platform_id" />
+            <div class="hint">借壳目标 QQ 平台 id（如 default）；独立平台无需填写。</div>
           </div>
           <div class="field">
-            <div class="field-label-row"><label for="owner_mc_name">主人 MC 名 <span class="tag-pill tag-req">必填</span></label><span class="key-code">owner_mc_name</span></div>
+            <div class="field-label-row"><label for="owner_mc_name">主人 MC 名 <span class="tag-pill tag-req">必填</span> <span class="scope-pill scope-bridge-move">仅借壳</span></label><span class="key-code">owner_mc_name</span></div>
             <input type="text" id="owner_mc_name" placeholder="不填则 MCP <query> 与假私聊主人不识别" />
+            <div class="hint">借壳模式生效；独立平台请去「消息平台 → minecraft_numen」配同名项。</div>
           </div>
         </div>
 
         <div class="field">
-          <div class="field-label-row"><label for="self_mc_name">我自己在 MC 里的名字</label><span class="key-code">self_mc_name</span></div>
+          <div class="field-label-row"><label for="self_mc_name">我自己在 MC 里的名字 <span class="scope-pill scope-bridge-move">仅借壳</span></label><span class="key-code">self_mc_name</span></div>
           <input type="text" id="self_mc_name" />
+          <div class="hint">过滤自己发出的公屏与 /say 回声；独立平台请去「消息平台 → minecraft_numen」配同名项。</div>
         </div>
       </div>
 
@@ -1131,12 +1209,13 @@
             <svg viewBox="0 0 16 16" fill="none"><rect x="2" y="10" width="12" height="4" fill="#64748b"/><rect x="4" y="6" width="2" height="5" fill="#78350f"/><rect x="4" y="4" width="2" height="2" fill="#ef4444"/><rect x="10" y="6" width="2" height="5" fill="#78350f"/><rect x="10" y="4" width="2" height="2" fill="#ef4444"/><rect x="6" y="11" width="4" height="1" fill="#ef4444"/></svg>
             <span>公屏监听与传输参数</span>
           </div>
+          <span class="scope-pill scope-bridge-move">本组仅借壳 · 独立平台去「消息平台」配</span>
         </div>
 
         <label class="switch-card" for="chat_listen_enabled">
           <div class="switch-info">
-            <div class="switch-title">启用公屏监听 <span class="key-code">chat_listen_enabled</span></div>
-            <div class="switch-desc">开启本地 HTTP 监听，接收 PC 端脚本 POST 推送的游戏公屏日志</div>
+            <div class="switch-title">启用公屏监听 <span class="scope-pill scope-bridge-move">仅借壳</span> <span class="key-code">chat_listen_enabled</span></div>
+            <div class="switch-desc">开启本地 HTTP 监听，接收 PC 端脚本 POST 推送的游戏公屏日志；独立平台请去「消息平台 → minecraft_numen」开关同名项</div>
           </div>
           <span class="mc-switch">
             <input type="checkbox" id="chat_listen_enabled" />
@@ -1146,54 +1225,61 @@
 
         <div class="two">
           <div class="field">
-            <div class="field-label-row"><label for="chat_listen_host">监听地址</label><span class="key-code">chat_listen_host</span></div>
+            <div class="field-label-row"><label for="chat_listen_host">监听地址 <span class="scope-pill scope-bridge-move">仅借壳</span></label><span class="key-code">chat_listen_host</span></div>
             <input type="text" id="chat_listen_host" />
+            <div class="hint">本机用 127.0.0.1，跨机用 0.0.0.0；独立平台请去「消息平台」配同名项。</div>
           </div>
           <div class="field">
-            <div class="field-label-row"><label for="chat_listen_port">监听端口（1024–65535）</label><span class="key-code">chat_listen_port</span></div>
+            <div class="field-label-row"><label for="chat_listen_port">监听端口（1024–65535） <span class="scope-pill scope-bridge-move">仅借壳</span></label><span class="key-code">chat_listen_port</span></div>
             <input type="number" id="chat_listen_port" min="1024" max="65535" />
+            <div class="hint">默认 8766；独立平台请去「消息平台」配同名项。</div>
           </div>
         </div>
 
         <div class="field">
-          <div class="field-label-row"><label for="chat_listen_token">公屏监听鉴权令牌（可选；留空不改；填 __CLEAR__ 清除）</label><span class="key-code">chat_listen_token</span></div>
+          <div class="field-label-row"><label for="chat_listen_token">公屏监听鉴权令牌（可选；留空不改；填 __CLEAR__ 清除） <span class="scope-pill scope-bridge-move">仅借壳</span></label><span class="key-code">chat_listen_token</span></div>
           <div class="input-action-wrap">
             <input type="password" id="chat_listen_token" autocomplete="off" placeholder="本机 127.0.0.1 可留空；跨机监听强烈建议设置" />
             <button type="button" class="mini-btn" id="toggleChatTokenVis" title="显示或隐藏令牌">显示</button>
             <button type="button" class="mini-btn danger" id="markClearChatToken" title="填入 __CLEAR__，保存后清除已存令牌">标记清除</button>
           </div>
           <div class="hint" id="chatTokenHint"></div>
+          <div class="hint">借壳模式生效；独立平台请去「消息平台 → minecraft_numen」配同名项。</div>
           <div class="hint warn-hint" id="chatListenSecHint">⚠ 安全警告：监听地址不是 127.0.0.1 / localhost 且未设置鉴权令牌，非本机来源均可伪造公屏消息！</div>
         </div>
 
         <div class="field">
-          <div class="field-label-row"><label for="say_mode">回复怎么说进游戏</label><span class="key-code">say_mode</span></div>
+          <div class="field-label-row"><label for="say_mode">回复怎么说进游戏 <span class="scope-pill scope-bridge-move">仅借壳</span></label><span class="key-code">say_mode</span></div>
           <select id="say_mode">
             <option value="command">command · /say 真公屏（所有人可见）</option>
             <option value="tool">tool · Numen say（仅主人可见）</option>
           </select>
-          <div class="hint">command 需要 OP 权限，Numen 的 command 权限为 ask 时会先问一次；失败自动回退 say。</div>
+          <div class="hint">command 需要 OP 权限，Numen 的 command 权限为 ask 时会先问一次；失败自动回退 say。独立平台请去「消息平台」配同名项。</div>
         </div>
 
         <div class="two">
           <div class="field">
-            <div class="field-label-row"><label for="public_flush_seconds">公屏旁观投递间隔（0=关）</label><span class="key-code">public_flush_seconds</span></div>
+            <div class="field-label-row"><label for="public_flush_seconds">公屏旁观投递间隔（0=关） <span class="scope-pill scope-bridge-move">仅借壳</span></label><span class="key-code">public_flush_seconds</span></div>
             <input type="number" id="public_flush_seconds" min="0" max="3600" />
+            <div class="hint">仅私聊模式生效；独立平台请去「消息平台」配同名项。</div>
           </div>
           <div class="field">
-            <div class="field-label-row"><label for="max_buffer">公屏旁观缓冲行数（1–200）</label><span class="key-code">max_buffer</span></div>
+            <div class="field-label-row"><label for="max_buffer">公屏旁观缓冲行数（1–200） <span class="scope-pill scope-bridge-move">仅借壳</span></label><span class="key-code">max_buffer</span></div>
             <input type="number" id="max_buffer" min="1" max="200" />
+            <div class="hint">仅私聊模式生效；独立平台请去「消息平台」配同名项。</div>
           </div>
         </div>
 
         <div class="two">
           <div class="field">
-            <div class="field-label-row"><label for="poll_wait_seconds">长轮询等待（1–50 秒）</label><span class="key-code">poll_wait_seconds</span></div>
+            <div class="field-label-row"><label for="poll_wait_seconds">长轮询等待（1–50 秒） <span class="scope-pill scope-bridge-move">仅借壳</span></label><span class="key-code">poll_wait_seconds</span></div>
             <input type="number" id="poll_wait_seconds" min="1" max="50" />
+            <div class="hint">借壳模式生效；独立平台请去「消息平台」配同名项。</div>
           </div>
           <div class="field">
-            <div class="field-label-row"><label for="backoff_seconds">断线重连间隔（1–60 秒）</label><span class="key-code">backoff_seconds</span></div>
+            <div class="field-label-row"><label for="backoff_seconds">断线重连间隔（1–60 秒） <span class="scope-pill scope-bridge-move">仅借壳</span></label><span class="key-code">backoff_seconds</span></div>
             <input type="number" id="backoff_seconds" min="1" max="60" />
+            <div class="hint">借壳模式生效；独立平台请去「消息平台」配同名项。</div>
           </div>
         </div>
       </div>
@@ -1203,7 +1289,7 @@
         <div class="group-head">
           <div class="group-title">
             <svg viewBox="0 0 16 16" fill="none"><rect x="3" y="3" width="10" height="10" fill="#f59e0b"/><rect x="4" y="4" width="8" height="8" fill="#1e293b"/><rect x="4" y="4" width="4" height="4" fill="#38bdf8"/><rect x="8" y="4" width="4" height="4" fill="#fbbf24"/><rect x="7" y="7" width="2" height="2" fill="#ffffff"/></svg>
-            <span>MC 专属群会话与定时唤醒</span>
+            <span>MC 专属群会话、唤醒与世界标签</span>
           </div>
           <span class="tag-pill tag-exp">实验性特性</span>
         </div>
@@ -1213,9 +1299,10 @@
             <div class="switch-title">
               启用 MC 群会话
               <span class="tag-pill tag-exp">实验性功能</span>
+              <span class="scope-pill scope-bridge-move">仅借壳 · 独立改配 session_mode</span>
               <span class="key-code">mc_group_enabled</span>
             </div>
-            <div class="switch-desc">公屏 / Numen 的话单独进一个群窗口，每条带发言人；行为可能随版本调整</div>
+            <div class="switch-desc">借壳模式：开启后游戏对话进独立假群；关闭则进主人假私聊。<strong>独立平台模式此开关无效</strong>，请去「消息平台 → minecraft_numen」修改 <code>session_mode</code>（private / group）</div>
           </div>
           <span class="mc-switch">
             <input type="checkbox" id="mc_group_enabled" />
@@ -1224,30 +1311,30 @@
         </label>
 
         <div class="field">
-          <div class="field-label-row"><label for="mc_group_id">MC 群会话的群号（本地标识，别填真实群号）</label><span class="key-code">mc_group_id</span></div>
+          <div class="field-label-row"><label for="mc_group_id">MC 群会话的群号（本地标识，别填真实群号） <span class="scope-pill scope-bridge-move">仅借壳</span></label><span class="key-code">mc_group_id</span></div>
           <input type="text" id="mc_group_id" />
-          <div class="hint">会话形如 &lt;平台&gt;:GroupMessage:&lt;这个值&gt;；游戏里来的话都进这里，看到的人是你、对照表里的好友、或者 mc:名字 的临时身份。</div>
+          <div class="hint">会话形如 &lt;平台&gt;:GroupMessage:&lt;这个值&gt;；独立平台请去「消息平台 → minecraft_numen」配同名项（默认 mc_world）。</div>
         </div>
 
         <div class="field">
           <div class="field-label-row">
-            <label for="mc_scene_prompt">MC 群会话提示词（留空用内置默认）</label>
+            <label for="mc_scene_prompt">MC 现场提示词（留空用内置默认） <span class="scope-pill scope-both">双模式生效</span></label>
             <span class="key-code" id="scenePromptCount">mc_scene_prompt</span>
           </div>
           <textarea id="mc_scene_prompt" rows="5" placeholder="留空 = 内置的【Minecraft 现场】提示"></textarea>
-          <div class="hint">只注入 MC 群会话窗口的 system prompt，其他会话不受影响。保存后下一轮生效。</div>
+          <div class="hint">借壳 MC 群会话直接使用；独立平台若在「消息平台」里留空该项也会回退使用这里（填了则以「消息平台」为准）。保存后下一轮生效。</div>
         </div>
 
         <div class="field">
-          <div class="field-label-row"><label for="wake_interval_seconds">定时唤醒间隔秒（0 = 关）</label><span class="tag-pill tag-exp">实验性功能</span><span class="key-code">wake_interval_seconds</span></div>
+          <div class="field-label-row"><label for="wake_interval_seconds">定时唤醒间隔秒（0 = 关） <span class="tag-pill tag-exp">实验性功能</span> <span class="scope-pill scope-bridge-move">仅借壳</span></label><span class="key-code">wake_interval_seconds</span></div>
           <input type="number" id="wake_interval_seconds" min="0" max="86400" />
-          <div class="hint">每隔这么多秒唤醒一次（能看世界、能动手）。</div>
+          <div class="hint">每隔这么多秒唤醒一次（能看世界、能动手）；独立平台请去「消息平台 → minecraft_numen」配同名项。</div>
         </div>
 
         <label class="switch-card" for="wake_swallow_reply">
           <div class="switch-info">
-            <div class="switch-title">定时唤醒那一轮吞掉回复（不发言）<span class="tag-pill tag-exp">实验性功能</span> <span class="key-code">wake_swallow_reply</span></div>
-            <div class="switch-desc">关了就跟普通说话一样把回复说进游戏；混进玩家真话的轮次不会吞</div>
+            <div class="switch-title">定时唤醒那一轮吞掉回复（不发言） <span class="tag-pill tag-exp">实验性功能</span> <span class="scope-pill scope-bridge-move">仅借壳</span> <span class="key-code">wake_swallow_reply</span></div>
+            <div class="switch-desc">关了就跟普通说话一样把回复说进游戏；混进玩家真话的轮次不会吞。独立平台请去「消息平台 → minecraft_numen」开关同名项</div>
           </div>
           <span class="mc-switch">
             <input type="checkbox" id="wake_swallow_reply" />
@@ -1257,17 +1344,17 @@
 
         <div class="field">
           <div class="field-label-row">
-            <label for="wake_prompt">定时唤醒提示词（留空用内置默认）</label>
+            <label for="wake_prompt">定时唤醒提示词（留空用内置默认） <span class="scope-pill scope-bridge-move">仅借壳</span></label>
             <span class="key-code" id="wakePromptCount">wake_prompt</span>
           </div>
           <textarea id="wake_prompt" rows="3" placeholder="留空 = 内置默认：定时唤醒：去做点什么，不要干杵着。若之前已有命令或目标，则继续遵循；若本轮调用工具做了具体行动，回复里用一两句话简短交代做了什么与结果。"></textarea>
-          <div class="hint">定时唤醒往里塞的那条消息正文；只在 wake_interval_seconds &gt; 0 时用到。</div>
+          <div class="hint">定时唤醒往里塞的那条消息正文；只在 wake_interval_seconds &gt; 0 时用到。独立平台请去「消息平台」配同名项。</div>
         </div>
 
         <label class="switch-card" for="world_tag_enabled">
           <div class="switch-info">
-            <div class="switch-title">启用整合包/存档世界标签 <span class="key-code">world_tag_enabled</span></div>
-            <div class="switch-desc">注入消息前附带 <code>[MC·整合包 / 存档]</code> 并在 system prompt 注明当前世界，防多包同名存档记忆串台</div>
+            <div class="switch-title">启用整合包/存档世界标签 <span class="scope-pill scope-bridge-move">仅借壳</span> <span class="key-code">world_tag_enabled</span></div>
+            <div class="switch-desc">注入消息前附带 <code>[MC·整合包 / 存档]</code> 并在 system prompt 注明当前世界，防多包同名存档记忆串台；独立平台请去「消息平台 → minecraft_numen」开关同名项</div>
           </div>
           <span class="mc-switch">
             <input type="checkbox" id="world_tag_enabled" />
@@ -1277,14 +1364,16 @@
 
         <div class="two">
           <div class="field">
-            <div class="field-label-row"><label for="world_pack_name">整合包名/别名（留空自动识别）</label><span class="key-code">world_pack_name</span></div>
+            <div class="field-label-row"><label for="world_pack_name">整合包名/别名（留空自动识别） <span class="scope-pill scope-bridge-move">仅借壳</span></label><span class="key-code">world_pack_name</span></div>
             <input type="text" id="world_pack_name" placeholder="例如：机械动力（留空取目录名）" />
             <div class="hint" id="worldPackHint">自动识别：—</div>
+            <div class="hint">独立平台请去「消息平台 → minecraft_numen」配同名项。</div>
           </div>
           <div class="field">
-            <div class="field-label-row"><label for="world_name">存档/服务器名（留空自动识别）</label><span class="key-code">world_name</span></div>
+            <div class="field-label-row"><label for="world_name">存档/服务器名（留空自动识别） <span class="scope-pill scope-bridge-move">仅借壳</span></label><span class="key-code">world_name</span></div>
             <input type="text" id="world_name" placeholder="例如：二周目（留空读 latest.log）" />
             <div class="hint" id="worldNameHint">自动识别：—</div>
+            <div class="hint">独立平台请去「消息平台 → minecraft_numen」配同名项。</div>
           </div>
         </div>
       </div>
@@ -1296,13 +1385,16 @@
             <svg viewBox="0 0 16 16" fill="none"><rect x="4" y="2" width="8" height="12" fill="#10b981"/><rect x="5" y="3" width="6" height="10" fill="#34d399"/><rect x="6" y="4" width="2" height="4" fill="#a7f3d0"/><rect x="7" y="9" width="3" height="3" fill="#059669"/></svg>
             <span>QQ 好友私聊接入与对照表</span>
           </div>
-          <span class="tag-pill tag-count" id="bindingCountBadge">0 / 20 条</span>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span class="scope-pill scope-bridge-only">仅借壳 · 独立免填</span>
+            <span class="tag-pill tag-count" id="bindingCountBadge">0 / 20 条</span>
+          </div>
         </div>
 
         <label class="switch-card" for="friend_bridge_enabled">
           <div class="switch-info">
-            <div class="switch-title">启用 QQ 好友私聊接入 <span class="key-code">friend_bridge_enabled</span></div>
-            <div class="switch-desc">对照表里的 QQ 发来私聊，只在 QQ 里以本人身份当对话回</div>
+            <div class="switch-title">启用 QQ 好友私聊接入 <span class="scope-pill scope-bridge-only">仅借壳 · 独立免填</span> <span class="key-code">friend_bridge_enabled</span></div>
+            <div class="switch-desc">对照表里的 QQ 发来私聊，只在 QQ 里以本人身份当对话回；独立平台模式无需开启</div>
           </div>
           <span class="mc-switch">
             <input type="checkbox" id="friend_bridge_enabled" />
@@ -1311,11 +1403,11 @@
         </label>
 
         <div class="field">
-          <div class="field-label-row"><label for="friend_bindings">好友对照表（一行一条：QQ号 = MC 名）</label><span class="key-code">friend_bindings</span></div>
+          <div class="field-label-row"><label for="friend_bindings">好友对照表（一行一条：QQ号 = MC 名） <span class="scope-pill scope-bridge-only">仅借壳 · 独立免填</span></label><span class="key-code">friend_bindings</span></div>
           <textarea id="friend_bindings" rows="4" placeholder="123456789 = Steve"></textarea>
           <div class="hint">
             对照表里的 QQ 发来私聊会以本人身份接入对话，只在 QQ 里回，不自动发到 MC 公屏；公屏里该玩家的发言也不会转回 QQ。支持 <code>#</code> 注释行与逗号/换行分隔，最多 20 条，默认留空。<br />
-            <strong>注意：</strong>本组配置仅作用于借壳桥接模式；且受私聊隐私隔离限制，联机公屏旁观内容只记入你的私聊记忆，好友用自己 QQ 私聊 AI 时不会自动认出其 MC 身份或同步你私聊里的联机经历。
+            <strong>注意：</strong>本组配置仅作用于借壳桥接模式，独立平台无需填写；且受私聊隐私隔离限制，联机公屏旁观内容只记入你的私聊记忆，好友用自己 QQ 私聊 AI 时不会自动认出其 MC 身份或同步你私聊里的联机经历。
           </div>
         </div>
       </div>
@@ -1740,12 +1832,32 @@ function renderStatus(s) {
   const chips = [];
   const activeMode = String(s.active_mode || "bridge");
   const adapterIds = Array.isArray(s.adapter_ids) && s.adapter_ids.length ? `（${s.adapter_ids.map(esc).join(", ")}）` : "";
+  const modeNotice = $("modeNotice");
   if (activeMode === "adapter") {
     chips.push(`<span class="chip active-emerald">◈ 运行模式：<strong>独立平台模式</strong>${adapterIds}</span>`);
+    if (modeNotice) {
+      modeNotice.className = "mode-notice show";
+      modeNotice.innerHTML =
+        `<strong>当前由独立平台模式（minecraft_numen${adapterIds}）接管：</strong>` +
+        `下方标有 <code>仅借壳</code> 的表单项修改后<strong>不会</strong>影响当前独立平台；` +
+        `如需修改 MCP、同伴、公屏监听、私聊/群聊（<code>session_mode</code>）、定时唤醒或世界标签，` +
+        `请前往 AstrBot 左侧 <strong>「消息平台 → minecraft_numen」</strong>。本页仅 <code>run_mode</code>（及独立平台留空时的 <code>mc_scene_prompt</code>）直接生效。`;
+    }
   } else if (activeMode === "standby") {
     chips.push(`<span class="chip active-gold">◈ 运行模式：<strong>待机</strong>（等待启用 minecraft_numen 适配器）</span>`);
+    if (modeNotice) {
+      modeNotice.className = "mode-notice show standby";
+      modeNotice.innerHTML =
+        `<strong>当前处于独立平台待机状态：</strong>借壳桥接轮询与 8766 监听已暂停。` +
+        `请前往 AstrBot <strong>「消息平台 → 新增适配器」</strong>启用 <code>minecraft_numen</code>；` +
+        `如想切回借壳桥接模式，将下方 <code>run_mode</code> 改回 <code>auto</code> 或 <code>bridge</code> 并保存即可。`;
+    }
   } else {
     chips.push(`<span class="chip">◈ 运行模式：<strong>借壳桥接</strong></span>`);
+    if (modeNotice) {
+      modeNotice.className = "mode-notice";
+      modeNotice.innerHTML = "";
+    }
   }
   const worldLabel = String(s.world_label || "").trim();
   if (s.world_tag_enabled !== false) {

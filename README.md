@@ -115,42 +115,46 @@ MIT © TheMountain233，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.j
 
 ## 配置项
 
-全部在插件配置（`_conf_schema.json`）里，WebUI 可直接修改：
+全部插件配置项位于 `_conf_schema.json`（也可在 WebUI「桥接面板」直接修改）。各配置项在不同模式下的生效规则如下：
 
-| 键 | 类型 | 默认 | 说明 |
-|---|---|---|---|
-| `run_mode` | string | `auto` | 运行模式：`auto`（检测到已启用 `minecraft_numen` 独立平台适配器时自动让出，否则跑借壳桥接）、`bridge`（强制借壳桥接）、`adapter`（仅独立平台适配器，停用借壳轮询与 8766 监听） |
-| `mcp_server_name` | string | `numen` | `mcp_server.json` 里 Numen 条目的名字 |
-| `mcp_url` | string | 空 | 可选，直接覆盖 MCP 地址 |
-| `mcp_auth_token` | string | 空 | 可选，直接覆盖令牌（敏感信息） |
-| `companion_name` | string | 空（必填） | 要驱动的 Numen 同伴名或 id |
-| `owner_qq` | string | 空 | 主人的 QQ 号；游戏里的话以这个账号的私聊身份注入 |
-| `bot_self_id` | string | 空 | 机器人的 QQ 号（OneBot self_id） |
-| `platform_id` | string | 空（必填） | AstrBot 平台适配器 id |
-| `poll_wait_seconds` | int | `20` | 每轮 `get_events` 最多等多久；有动静立刻返回 |
-| `backoff_seconds` | int | `5` | 轮询断了之后的重连间隔 |
-| `chat_listen_enabled` | bool | `true` | 是否开公屏监听端口 |
-| `chat_listen_host` | string | `127.0.0.1` | 监听地址；默认只听本机。PC 在另一台机器上时改成 `0.0.0.0` 或本机局域网 IP（强烈建议配合 `chat_listen_token` 使用） |
-| `chat_listen_port` | int | `8766` | 监听端口 |
-| `chat_listen_token` | string | 空 | 可选公屏监听鉴权令牌；留空不校验（适合本机 127.0.0.1），填写后 `/mc/chat` 需带 `X-Bridge-Token` 或 `Authorization: Bearer` 请求头 |
-| `mc_group_enabled` | bool | `false` | 【实验性功能】是否启用 MC 群会话：开=游戏里的话都进下面那个群窗口，每条带发言人；关=退回旧的假私聊（塞进主人或对应 QQ 的私聊窗口） |
-| `mc_group_id` | string | `mc` | MC 群会话的群号，只是本地标识（会话形如 `<平台>:GroupMessage:<这个值>`），别填真实 QQ 群号 |
-| `friend_bridge_enabled` | bool | `false` | 打开后启用 QQ 好友私聊接入：对照表里的 QQ 发来私聊会以本人身份进对话，只在 QQ 里回，不自动转公屏 |
-| `friend_bindings` | string | 空 | 好友对照表，一行一条 `QQ号 = MC 名`，最多 20 条。对照表按个人填，仓库里默认留空 |
-| `say_mode` | string | `command` | 回复怎么说进游戏：`command` 用 `/say` 发真公屏（所有人可见，需要 OP；Numen command 权限为 ask 时会先问主人），失败自动回退 `tool`（Numen say，仅主人可见） |
-| `owner_mc_name` | string | 空（必填） | **必填**。主人在 MC 里的名字；MCP `<query>` 和假私聊模式只认这个名字说的话，留空则不识别主人（注意：开启 `mc_group_enabled=true` 后，公屏监听收到的公屏消息仍会以 `mc:<玩家名>` / `mc:server` 身份进入 MC 群会话，但无法识别哪位是主人；假私聊模式下非主人公屏内容也会按 `public_flush_seconds` 投递旁观） |
-| `self_mc_name` | string | 空 | 我在 MC 里的名字；自己说的话会被丢掉 |
-| `max_buffer` | int | `40` | 公屏旁观缓冲最多存多少行 |
-| `public_flush_seconds` | int | `30` | 大于 0 时每隔这么久把旁观内容单独投递一次；`0` 关闭，只在主人说话时附带 |
-| `wake_interval_seconds` | int | `0` | 【实验性功能】定时唤醒间隔（秒）；`0` 关闭。大于 0 时每隔这么久注入一条唤醒消息 |
-| `wake_prompt` | string | 空 | 定时唤醒注入的消息正文；留空用内置默认「定时唤醒：去做点什么，不要干杵着。若之前已有命令或目标，则继续遵循；若本轮调用工具做了具体行动，回复里用一两句话简短交代做了什么与结果。」 |
-| `wake_swallow_reply` | bool | `false` | 【实验性功能】定时唤醒那一轮是否吞掉回复：开=不发出去（只是醒着动一动）；关=跟普通说话一样把回复说进游戏。该轮混进玩家真话时不吞 |
-| `mc_scene_prompt` | string | 空 | MC 群窗口每轮请求追加的 system prompt 提示词；留空用内置的【Minecraft 现场】提示 |
-| `world_tag_enabled` | bool | `true` | 是否启用整合包/存档世界标签：开启后在每条注入消息前自动附带 `[MC·整合包 / 存档]`（切档首条带 `【世界切换】` 分界），并在 `system_prompt` 注入【当前 Minecraft 世界】防串台说明 |
-| `world_pack_name` | string | 空 | 可选覆盖整合包名/别名（留空则自动使用 PC 脚本上报的版本/实例目录名） |
-| `world_name` | string | 空 | 可选覆盖当前存档/服务器名（留空则自动使用 PC 脚本从 `latest.log` 识别的单人存档名或多人服务器地址） |
+- **双模式通用**：借壳桥接模式与独立平台模式都在插件配置里直接生效。
+- **借壳生效（独立去「消息平台」配）**：在插件配置里**仅对借壳模式生效**；启用 `minecraft_numen` 独立平台后，请到 AstrBot **「消息平台 → `minecraft_numen`」** 中配置同名参数。
+- **仅借壳（独立免填）**：仅借壳 QQ/OneBot 时需要；独立平台模式无需填写。
 
-> 提示：`public_flush_seconds > 0` 会周期性触发模型调用，注意花费；这一条只在关掉 `mc_group_enabled` 后的旁观缓冲模式里起作用，群会话模式下公屏每条都直接进群。
+| 键 | 类型 | 默认 | 适用模式 | 说明 |
+|---|---|---|---|---|
+| `run_mode` | string | `auto` | **双模式通用** | 运行模式：`auto`（检测到已启用 `minecraft_numen` 独立平台适配器时自动让出，否则跑借壳桥接）、`bridge`（强制借壳桥接）、`adapter`（仅独立平台适配器，停用借壳轮询与 8766 监听） |
+| `mcp_server_name` | string | `numen` | 借壳生效（独立去「消息平台」配） | `mcp_server.json` 里 Numen 条目的名字 |
+| `mcp_url` | string | 空 | 借壳生效（独立去「消息平台」配） | 可选，直接覆盖 MCP 地址 |
+| `mcp_auth_token` | string | 空 | 借壳生效（独立去「消息平台」配） | 可选，直接覆盖令牌（敏感信息） |
+| `companion_name` | string | 空（必填） | 借壳生效（独立去「消息平台」配） | 要驱动的 Numen 同伴名或 id |
+| `owner_qq` | string | 空 | **仅借壳（独立免填）** | 主人的 QQ 号；借壳模式下游戏里的话以这个账号的私聊身份注入 |
+| `bot_self_id` | string | 空 | **仅借壳（独立免填）** | 机器人的 QQ 号（OneBot self_id） |
+| `platform_id` | string | 空（必填） | **仅借壳（独立免填）** | 借壳目标 QQ 平台适配器 id（如 `default`） |
+| `poll_wait_seconds` | int | `20` | 借壳生效（独立去「消息平台」配） | 每轮 `get_events` 最多等多久；有动静立刻返回 |
+| `backoff_seconds` | int | `5` | 借壳生效（独立去「消息平台」配） | 轮询断了之后的重连间隔 |
+| `chat_listen_enabled` | bool | `true` | 借壳生效（独立去「消息平台」配） | 是否开公屏监听端口 |
+| `chat_listen_host` | string | `127.0.0.1` | 借壳生效（独立去「消息平台」配） | 监听地址；默认只听本机。PC 在另一台机器上时改成 `0.0.0.0` 或本机局域网 IP（强烈建议配合 `chat_listen_token` 使用） |
+| `chat_listen_port` | int | `8766` | 借壳生效（独立去「消息平台」配） | 监听端口 |
+| `chat_listen_token` | string | 空 | 借壳生效（独立去「消息平台」配） | 可选公屏监听鉴权令牌；留空不校验（适合本机 127.0.0.1），填写后 `/mc/chat` 需带 `X-Bridge-Token` 或 `Authorization: Bearer` 请求头 |
+| `mc_group_enabled` | bool | `false` | **仅借壳（独立改配 `session_mode`）** | 【实验性功能】借壳模式是否启用 MC 假群会话：开=进假群窗口；关=退回假私聊。**独立平台此开关无效**，请去「消息平台 → `minecraft_numen`」改 `session_mode`（`private`/`group`） |
+| `mc_group_id` | string | `mc` | 借壳生效（独立去「消息平台」配） | MC 群会话的本地群标识（会话形如 `<平台>:GroupMessage:<这个值>`），别填真实 QQ 群号（独立平台默认 `mc_world`） |
+| `friend_bridge_enabled` | bool | `false` | **仅借壳（独立免填）** | 打开后启用 QQ 好友私聊接入：对照表里的 QQ 发来私聊会以本人身份进对话，只在 QQ 里回，不自动转公屏 |
+| `friend_bindings` | string | 空 | **仅借壳（独立免填）** | 好友对照表，一行一条 `QQ号 = MC 名`，最多 20 条。对照表按个人填，仓库里默认留空 |
+| `say_mode` | string | `command` | 借壳生效（独立去「消息平台」配） | 回复怎么说进游戏：`command` 用 `/say` 发真公屏（所有人可见，需要 OP；Numen command 权限为 ask 时会先问主人），失败自动回退 `tool`（Numen say，仅主人可见） |
+| `owner_mc_name` | string | 空（必填） | 借壳生效（独立去「消息平台」配） | **必填**。主人在 MC 里的名字；MCP `<query>` 和私聊模式只认这个名字说的话，留空则不识别主人（开启群会话后，公屏发言仍会以玩家名/系统身份进入群窗口） |
+| `self_mc_name` | string | 空 | 借壳生效（独立去「消息平台」配） | 我在 MC 里的名字；自己说的话会被丢掉 |
+| `max_buffer` | int | `40` | 借壳生效（独立去「消息平台」配） | 公屏旁观缓冲最多存多少行（仅私聊模式生效） |
+| `public_flush_seconds` | int | `30` | 借壳生效（独立去「消息平台」配） | 大于 0 时每隔这么久把旁观内容单独投递一次；`0` 关闭，只在主人说话时附带（仅私聊模式生效） |
+| `wake_interval_seconds` | int | `0` | 借壳生效（独立去「消息平台」配） | 【实验性功能】定时唤醒间隔（秒）；`0` 关闭。大于 0 时每隔这么久注入一条唤醒消息 |
+| `wake_prompt` | string | 空 | 借壳生效（独立去「消息平台」配） | 定时唤醒注入的消息正文；留空用内置默认「定时唤醒：去做点什么，不要干杵着。若之前已有命令或目标，则继续遵循；若本轮调用工具做了具体行动，回复里用一两句话简短交代做了什么与结果。」 |
+| `wake_swallow_reply` | bool | `false` | 借壳生效（独立去「消息平台」配） | 【实验性功能】定时唤醒那一轮是否吞掉回复：开=不发出去（只是醒着动一动）；关=跟普通说话一样把回复说进游戏。该轮混进玩家真话时不吞 |
+| `mc_scene_prompt` | string | 空 | **双模式通用（独立可覆盖）** | MC 群窗口与独立平台追加的 system prompt 提示词；独立平台若自身留空会回退用这里，都留空则用内置的【Minecraft 现场】提示 |
+| `world_tag_enabled` | bool | `true` | 借壳生效（独立去「消息平台」配） | 是否启用整合包/存档世界标签：开启后在每条注入消息前自动附带 `[MC·整合包 / 存档]`（切档首条带 `【世界切换】` 分界），并在 `system_prompt` 注入【当前 Minecraft 世界】防串台说明 |
+| `world_pack_name` | string | 空 | 借壳生效（独立去「消息平台」配） | 可选覆盖整合包名/别名（留空则自动使用 PC 脚本上报的版本/实例目录名） |
+| `world_name` | string | 空 | 借壳生效（独立去「消息平台」配） | 可选覆盖当前存档/服务器名（留空则自动使用 PC 脚本从 `latest.log` 识别的单人存档名或多人服务器地址） |
+
+> 提示：`public_flush_seconds > 0` 会周期性触发模型调用，注意花费；这一条只在私聊旁观缓冲模式里起作用（借壳关 `mc_group_enabled` 或独立平台 `session_mode=private`），群会话模式下公屏每条都直接进群。
 
 ## 公屏监听脚本
 

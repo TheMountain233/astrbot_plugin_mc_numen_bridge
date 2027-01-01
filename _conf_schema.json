@@ -13,107 +13,107 @@
       "强制借壳桥接（始终复用 QQ/OneBot 会话）",
       "仅独立平台适配器（关闭借壳轮询与公屏监听，由消息平台中的 minecraft_numen 接管）"
     ],
-    "hint": "auto：未启用 minecraft_numen 适配器时按原借壳桥接运行，一旦在「消息平台」启用 minecraft_numen 则自动暂停借壳轮询与 8766 端口监听避免冲突；bridge：始终运行借壳桥接；adapter：只保留插件工具/面板/事件钩子，由独立平台适配器接管连接。"
+    "hint": "【双模式生效】auto：未启用 minecraft_numen 适配器时按原借壳桥接运行，一旦在「消息平台」启用 minecraft_numen 则自动暂停借壳轮询与 8766 端口监听避免冲突；bridge：始终运行借壳桥接；adapter：只保留插件工具/面板/事件钩子，由独立平台适配器接管连接。"
   },
   "mcp_server_name": {
     "description": "MCP 服务器名",
-    "hint": "data/mcp_server.json 里 mcpServers 下给你的 Numen MCP 起的名字。默认 numen。",
+    "hint": "【仅借壳桥接模式生效 · 独立平台模式请去「消息平台 → minecraft_numen」配置同名项】data/mcp_server.json 里 mcpServers 下给你的 Numen MCP 起的名字。默认 numen。",
     "type": "string",
     "default": "numen"
   },
   "mcp_url": {
     "description": "MCP 地址（可选覆盖）",
-    "hint": "留空则从 data/mcp_server.json 的对应条目读取 url。想单独填就写 http://<电脑IP>:8765/mcp。",
+    "hint": "【仅借壳桥接模式生效 · 独立平台模式请去「消息平台 → minecraft_numen」配置同名项】留空则从 data/mcp_server.json 的对应条目读取 url。想单独填就写 http://<电脑IP>:8765/mcp。",
     "type": "string",
     "default": ""
   },
   "mcp_auth_token": {
     "description": "MCP 令牌（可选覆盖）",
-    "hint": "留空则用 mcp_server.json 里的 headers。填了会以 Authorization: Bearer 的头发送。注意这是敏感信息，别把填过的配置发出去。",
+    "hint": "【仅借壳桥接模式生效 · 独立平台模式请去「消息平台 → minecraft_numen」配置同名项】留空则用 mcp_server.json 里的 headers。填了会以 Authorization: Bearer 的头发送。注意这是敏感信息，别把填过的配置发出去。",
     "type": "string",
     "default": ""
   },
   "companion_name": {
     "description": "同伴名",
-    "hint": "Numen 里要驱动的同伴名字或 id，按你自己游戏里的同伴填。",
+    "hint": "【仅借壳桥接模式生效 · 独立平台模式请去「消息平台 → minecraft_numen」配置同名项】Numen 里要驱动的同伴名字或 id，按你自己游戏里的同伴填。",
     "type": "string",
     "default": ""
   },
   "owner_qq": {
     "description": "主人的 QQ 号",
-    "hint": "游戏里的话会以这个账号的私聊身份注入对话管线，回复也回给他。",
+    "hint": "【仅借壳桥接模式生效 · 独立平台模式无需填写】借壳模式下，游戏里的话会以这个 QQ 号的私聊身份注入对话管线；独立平台不借 QQ 壳，如需与 QQ 共享记忆请在「我会永远陪着你」做跨平台账号关联（account_link）。",
     "type": "string",
     "default": ""
   },
   "bot_self_id": {
     "description": "机器人账号",
-    "hint": "机器人的 QQ 号（OneBot self_id）。",
+    "hint": "【仅借壳桥接模式生效 · 独立平台模式无需填写】机器人的 QQ 号（OneBot self_id）。",
     "type": "string",
     "default": ""
   },
   "platform_id": {
     "description": "平台实例 ID",
-    "hint": "AstrBot 里平台适配器的 id（比如 QQ 的 default）。用来找到发消息的平台。",
+    "hint": "【仅借壳桥接模式生效 · 独立平台模式无需填写】AstrBot 里借壳目标平台适配器的 id（比如 QQ 的 default）。独立平台自带 minecraft_numen，无需填写。",
     "type": "string",
     "default": ""
   },
   "poll_wait_seconds": {
     "description": "长轮询等待秒数",
-    "hint": "每轮 get_events 最多挂多久。有动静会立刻返回，只是没动静时的上限。建议 10～50。",
+    "hint": "【仅借壳桥接模式生效 · 独立平台模式请去「消息平台 → minecraft_numen」配置同名项】每轮 get_events 最多挂多久。有动静会立刻返回，只是没动静时的上限。建议 10～50。",
     "type": "int",
     "default": 20
   },
   "backoff_seconds": {
     "description": "断线重连间隔（秒）",
-    "hint": "轮询出错后等多久再连。",
+    "hint": "【仅借壳桥接模式生效 · 独立平台模式请去「消息平台 → minecraft_numen」配置同名项】轮询出错后等多久再连。",
     "type": "int",
     "default": 5
   },
   "chat_listen_enabled": {
     "description": "启用公屏监听",
-    "hint": "开一个 HTTP 端口收 PC 端脚本推来的公屏行；关掉就只听 Numen 递过来的话。",
+    "hint": "【仅借壳桥接模式生效 · 独立平台模式请去「消息平台 → minecraft_numen」配置同名项】开一个 HTTP 端口收 PC 端脚本推来的公屏行；关掉就只听 Numen 递过来的话。",
     "type": "bool",
     "default": true
   },
   "chat_listen_host": {
     "description": "公屏监听地址",
-    "hint": "默认 127.0.0.1 只收本机请求；PC 在另一台机器上时改成 0.0.0.0 或局域网 IP（强烈建议同时配置 chat_listen_token 鉴权）。",
+    "hint": "【仅借壳桥接模式生效 · 独立平台模式请去「消息平台 → minecraft_numen」配置同名项】默认 127.0.0.1 只收本机请求；PC 在另一台机器上时改成 0.0.0.0 或局域网 IP（强烈建议同时配置 chat_listen_token 鉴权）。",
     "type": "string",
     "default": "127.0.0.1"
   },
   "chat_listen_port": {
     "description": "公屏监听端口",
-    "hint": "PC 端脚本往 http://<这台机器IP>:这个端口/mc/chat POST。默认 8766。",
+    "hint": "【仅借壳桥接模式生效 · 独立平台模式请去「消息平台 → minecraft_numen」配置同名项】PC 端脚本往 http://<这台机器IP>:这个端口/mc/chat POST。默认 8766。",
     "type": "int",
     "default": 8766
   },
   "chat_listen_token": {
     "description": "公屏监听鉴权令牌（可选）",
-    "hint": "留空则不校验（适合仅监听 127.0.0.1 本机场景）；填写后 /mc/chat 必须携带匹配的 X-Bridge-Token 或 Authorization: Bearer <令牌> 请求头。注意这是敏感信息，别把填过的配置发出去。",
+    "hint": "【仅借壳桥接模式生效 · 独立平台模式请去「消息平台 → minecraft_numen」配置同名项】留空则不校验（适合仅监听 127.0.0.1 本机场景）；填写后 /mc/chat 必须携带匹配的 X-Bridge-Token 或 Authorization: Bearer <令牌> 请求头。注意这是敏感信息，别把填过的配置发出去。",
     "type": "string",
     "default": ""
   },
   "owner_mc_name": {
     "description": "主人在 MC 里的名字",
-    "hint": "主人在 MC 里的名字；MCP <query> 和假私聊模式只认这个名字说的话，留空则不识别主人（开启 MC 群会话后，公屏发言仍会以 mc:<玩家名> 身份进入群窗口）。",
+    "hint": "【仅借壳桥接模式生效 · 独立平台模式请去「消息平台 → minecraft_numen」配置同名项】主人在 MC 里的名字；MCP <query> 和私聊模式只认这个名字说的话，留空则不识别主人（开启 MC 群会话后，公屏发言仍会以 mc:<玩家名> 身份进入群窗口）。",
     "type": "string",
     "default": ""
   },
   "self_mc_name": {
     "description": "我在 MC 里的名字",
-    "hint": "我在 MC 里的名字；这个名字说的话会被丢掉，免得自己捡自己的话。",
+    "hint": "【仅借壳桥接模式生效 · 独立平台模式请去「消息平台 → minecraft_numen」配置同名项】我在 MC 里的名字；这个名字说的话会被丢掉，免得自己捡自己的话。",
     "type": "string",
     "default": ""
   },
   "max_buffer": {
     "description": "公屏缓冲行数",
-    "hint": "最多攒多少行别人的话；主人开口时一起带给我。",
+    "hint": "【仅借壳桥接模式生效 · 独立平台模式请去「消息平台 → minecraft_numen」配置同名项】最多攒多少行别人的话；主人开口时一起带给我（仅私聊模式生效，群聊模式直通不走缓冲）。",
     "type": "int",
     "default": 40
   },
   "public_flush_seconds": {
     "description": "旁观公屏投递间隔（秒）",
-    "hint": "大于 0 时，每隔这么久把攒着的公屏旁观内容单独递一次；0 表示关闭，只在主人说话时附带。注意会多耗模型调用。",
+    "hint": "【仅借壳桥接模式生效 · 独立平台模式请去「消息平台 → minecraft_numen」配置同名项】大于 0 时，每隔这么久把攒着的公屏旁观内容单独递一次；0 表示关闭，只在主人说话时附带。仅私聊模式生效，注意会多耗模型调用。",
     "type": "int",
     "default": 30
   },
@@ -129,71 +129,71 @@
       "/say 命令（真公屏，所有人都看得到）",
       "Numen say（只有主人客户端看得到）"
     ],
-    "hint": "command：用 Minecraft /say 发到服务器公屏，所有玩家可见；需要 OP 权限，Numen 的 command 权限是 ask 时会先问主人一次，可调成 allow。失败会自动回退到 say。tool：走 Numen 自带 say，只有主人能看到，带气泡和语音。"
+    "hint": "【仅借壳桥接模式生效 · 独立平台模式请去「消息平台 → minecraft_numen」配置同名项】command：用 Minecraft /say 发到服务器公屏，所有玩家可见；需要 OP 权限，Numen 的 command 权限是 ask 时会先问主人一次，可调成 allow。失败会自动回退到 say。tool：走 Numen 自带 say，只有主人能看到，带气泡和语音。"
   },
   "friend_bridge_enabled": {
     "description": "启用 QQ 好友私聊接入",
-    "hint": "打开后按下面的对照表：对照表里的 QQ 发来私聊，会以本人身份接入对话，只在 QQ 里回。不会把内容发到 MC 公屏，也不会把公屏里该玩家的发言转回 QQ。默认关。",
+    "hint": "【仅借壳桥接模式生效 · 独立平台模式无需填写】打开后按下面的对照表：对照表里的 QQ 发来私聊，会以本人身份接入对话，只在 QQ 里回。不会把内容发到 MC 公屏，也不会把公屏里该玩家的发言转回 QQ。默认关。",
     "type": "bool",
     "default": false
   },
   "friend_bindings": {
     "description": "好友对照表（QQ = MC 名）",
-    "hint": "一行一条，写成「QQ号 = MC 名」（支持 # 开头的注释行）；也可以在桥接面板里逐条填。最多 20 条，默认空，不含任何个人信息。",
+    "hint": "【仅借壳桥接模式生效 · 独立平台模式无需填写】一行一条，写成「QQ号 = MC 名」（支持 # 开头的注释行）；也可以在桥接面板里逐条填。最多 20 条，默认空，不含任何个人信息。",
     "type": "string",
     "default": ""
   },
   "mc_group_enabled": {
     "description": "【实验性功能】启用 MC 群会话（公屏 / Numen 的话单独进一个群窗口）",
-    "hint": "【实验性功能】开着：游戏里的话都进 mc_group_id 这个群会话，每条带发言人身份（主人=owner_qq，对照表里的好友=其 QQ，认不出的用 mc:名字），公屏说话实时进、不攒批；关掉：退回旧的做法，当成主人的假私聊塞进私聊窗口，旁观那批仍按 public_flush_seconds 攒着送。（默认关）",
+    "hint": "【仅借壳桥接模式生效 · 独立平台模式请去「消息平台 → minecraft_numen」改 session_mode】开着：游戏里的话都进 mc_group_id 这个群会话，每条带发言人身份（主人=owner_qq，对照表里的好友=其 QQ，认不出的用 mc:名字），公屏说话实时进、不攒批；关掉：退回旧的做法，当成主人的假私聊塞进私聊窗口，旁观那批仍按 public_flush_seconds 攒着送。（默认关）",
     "type": "bool",
     "default": false
   },
   "mc_group_id": {
     "description": "MC 群会话的群号",
-    "hint": "只是本地这个窗口的标识（不是真 QQ 群，别填真实群号）；会话形如 <平台>:GroupMessage:<这个值>。",
+    "hint": "【仅借壳桥接模式生效 · 独立平台模式请去「消息平台 → minecraft_numen」配置同名项】只是本地这个窗口的标识（不是真 QQ 群，别填真实群号）；会话形如 <平台>:GroupMessage:<这个值>。",
     "type": "string",
     "default": "mc"
   },
   "wake_interval_seconds": {
     "description": "【实验性功能】定时唤醒间隔（秒，0=关）",
-    "hint": "大于 0 时，每隔这么多秒往会话里注入一条「定时唤醒」消息：会像被叫醒一样跑一轮（能看、能用工具）。",
+    "hint": "【仅借壳桥接模式生效 · 独立平台模式请去「消息平台 → minecraft_numen」配置同名项】大于 0 时，每隔这么多秒往会话里注入一条「定时唤醒」消息：会像被叫醒一样跑一轮（能看、能用工具）。",
     "type": "int",
     "default": 0
   },
   "mc_scene_prompt": {
-    "description": "MC 群会话的现场提示词（留空=用内置默认）",
-    "hint": "只在 MC 群会话窗口的请求里追加到 system prompt。留空就用内置的那段【Minecraft 现场】；想改口吻或补充设定，填这里，保存后下一轮生效。",
+    "description": "MC 现场提示词（留空=用内置默认）",
+    "hint": "【双模式生效（独立平台可单独覆盖）】借壳 MC 群会话直接使用；独立平台模式若「消息平台 → minecraft_numen」里的同名项留空，也会自动回退使用这里。留空则用内置的【Minecraft 现场】提示，保存后下一轮生效。",
     "type": "text",
     "default": ""
   },
   "wake_prompt": {
     "description": "定时唤醒的自定义提示词（留空=用内置默认）",
-    "hint": "定时唤醒时注入到会话里的那条消息正文。留空用内置默认（「定时唤醒：去做点什么，不要干杵着。若之前已有命令或目标，则继续遵循；若本轮调用工具做了具体行动，回复里用一两句话简短交代做了什么与结果。」）。",
+    "hint": "【仅借壳桥接模式生效 · 独立平台模式请去「消息平台 → minecraft_numen」配置同名项】定时唤醒时注入到会话里的那条消息正文。留空用内置默认（「定时唤醒：去做点什么，不要干杵着。若之前已有命令或目标，则继续遵循；若本轮调用工具做了具体行动，回复里用一两句话简短交代做了什么与结果。」）。",
     "type": "text",
     "default": ""
   },
   "wake_swallow_reply": {
     "description": "【实验性功能】定时唤醒那一轮吞掉回复（不发言）",
-    "hint": "实验性功能，行为可能随版本调整。开：定时唤醒跑出来的回复不发到公屏/QQ（只是醒着动一动）；关：跟普通说话一样把回复说进游戏。这一轮里要是混进了玩家的真话（被防抖并到一起），不管开关都照常回，不吞。",
+    "hint": "【仅借壳桥接模式生效 · 独立平台模式请去「消息平台 → minecraft_numen」配置同名项】实验性功能，行为可能随版本调整。开：定时唤醒跑出来的回复不发到公屏/QQ（只是醒着动一动）；关：跟普通说话一样把回复说进游戏。这一轮里要是混进了玩家的真话（被防抖并到一起），不管开关都照常回，不吞。",
     "type": "bool",
     "default": false
   },
   "world_tag_enabled": {
     "description": "启用整合包/存档世界标签",
-    "hint": "开启后在注入的 MC 消息前附带 [MC·整合包 / 存档] 前缀，并在 system prompt 注入【当前 Minecraft 世界】说明，防止不同整合包或同名存档记忆串台。",
+    "hint": "【仅借壳桥接模式生效 · 独立平台模式请去「消息平台 → minecraft_numen」配置同名项】开启后在注入的 MC 消息前附带 [MC·整合包 / 存档] 前缀，并在 system prompt 注入【当前 Minecraft 世界】说明，防止不同整合包或同名存档记忆串台。",
     "type": "bool",
     "default": true
   },
   "world_pack_name": {
     "description": "整合包名/别名（可选覆盖）",
-    "hint": "留空则自动使用 PC 脚本上报的版本/整合包目录名；填了会优先用你起的友好别名（如「机械动力」）。",
+    "hint": "【仅借壳桥接模式生效 · 独立平台模式请去「消息平台 → minecraft_numen」配置同名项】留空则自动使用 PC 脚本上报的版本/整合包目录名；填了会优先用你起的友好别名（如「机械动力」）。",
     "type": "string",
     "default": ""
   },
   "world_name": {
     "description": "当前存档/服务器名（可选覆盖）",
-    "hint": "留空则自动使用 PC 脚本从 latest.log 识别的单人存档名或多人服务器地址。",
+    "hint": "【仅借壳桥接模式生效 · 独立平台模式请去「消息平台 → minecraft_numen」配置同名项】留空则自动使用 PC 脚本从 latest.log 识别的单人存档名或多人服务器地址。",
     "type": "string",
     "default": ""
   }
