@@ -1,6 +1,6 @@
 # 更新日志
 
-## 0.7.0 — 2027-01-01
+## 1.0.0 — 2027-01-01
 
 - **独立平台适配器 `minecraft_numen` 与双模式协同**：
   - 新增 `core/` 共享无状态内核与 `adapter/` 原生平台适配器（`MinecraftNumenAdapter` / `MinecraftNumenEvent`），支持 `run_mode`（`auto` / `bridge` / `adapter`）防端口与 MCP 抢占冲突；
@@ -18,7 +18,7 @@
 - **定时唤醒与文档完善**：
   - 定时唤醒（`wake_interval_seconds`）与吞回复（`wake_swallow_reply`）移除「实验性功能」标识；默认定时唤醒提示词更新为「定时唤醒：在mc里去找点事做，不要干杵着。……」；
   - 清理 0.6.0 拆分遗留的 126 处未使用导入与死代码，补齐 `tests/test_bridge.py` 自动化测试（33 项用例）；
-  - 完善 `README.md`、`LICENSE`、`DISCLAIMER.md` 与 `metadata.yaml`（同步 `PLUGIN_VERSION = 0.7.0`，补全 Antigravity 协作贡献说明与跨平台记忆互通排障指南）。
+  - 完善 `README.md`、`LICENSE`、`DISCLAIMER.md` 与 `metadata.yaml`（同步 `PLUGIN_VERSION = 1.0.0`，补全 Antigravity 协作贡献说明与跨平台记忆互通排障指南）。
 
 ## 0.6.2 — 2027-01-01
 

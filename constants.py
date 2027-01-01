@@ -8,7 +8,7 @@ PLUGIN_NAME = "astrbot_plugin_mc_numen_bridge"
 
 PLATFORM_ADAPTER_NAME = "minecraft_numen"
 
-PLUGIN_VERSION = "0.7.0"
+PLUGIN_VERSION = "1.0.0"
 
 _NUMEN_TOOL_SKIP = ("get_events", "say")
 
