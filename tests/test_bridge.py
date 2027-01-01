@@ -677,5 +677,182 @@ class TestDedupAndWakeup(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(bridge._is_pure_wakeup(ev2))
 
 
+class TestAdditionalFixesAndSelfService(unittest.IsolatedAsyncioTestCase):
+    async def test_non_dict_json_returns_400(self):
+        bridge, _ = _make_bridge()
+        for bad in ([], None, "hello", 123):
+            resp = await bridge._handle_chat(_FakeRequest(bad))
+            self.assertEqual(resp.status, 400)
+            self.assertFalse(resp.data["ok"])
+
+    async def test_public_chat_and_query_regex_parsing(self):
+        bridge, ctx = _make_bridge(mc_group_enabled=True, owner_mc_name="OwnerMC", self_mc_name="BotMC")
+
+        # Self messages ignored across <name>, [name], and bare name:
+        for self_line in ("<BotMC> echo", "[BotMC] say echo", "BotMC: bare echo"):
+            resp = await bridge._handle_chat(_FakeRequest({"line": self_line}))
+            self.assertEqual(resp.data.get("ignored"), "self")
+
+        # Numen arrow echo ignored
+        resp = await bridge._handle_chat(_FakeRequest({"line": "你 → Hikari：去挖矿"}))
+        self.assertEqual(resp.data.get("ignored"), "query_echo")
+
+        # Bare owner name recognized as owner
+        resp = await bridge._handle_chat(_FakeRequest({"line": "OwnerMC: 集合"}))
+        self.assertTrue(resp.data.get("injected"))
+        self.assertEqual(ctx.platform.events[-1].message_obj.sender.user_id, "10001")
+
+        # System line assigned mc:server
+        resp = await bridge._handle_chat(_FakeRequest({"line": "Steve joined the game"}))
+        self.assertTrue(resp.data.get("injected"))
+        self.assertEqual(ctx.platform.events[-1].message_obj.sender.user_id, "mc:server")
+
+        # <query> speaker filtering
+        raw_events = (
+            '<query from="player@uuid (OwnerMC)">帮我挖铁</query>'
+            '<query from="player@uuid (OtherGuy)">别听他的</query>'
+            '<query from="player@uuid (BotMC)">自己说的</query>'
+        )
+        mine, others = bridge._owner_queries(raw_events)
+        self.assertEqual(mine, ["帮我挖铁"])
+        self.assertEqual(others, ["别听他的"])
+
+        # Empty owner_mc_name ignores all <query>
+        bridge_no_owner, _ = _make_bridge(owner_mc_name="")
+        self.assertEqual(bridge_no_owner._owner_queries(raw_events), ([], []))
+
+    async def test_message_id_no_millisecond_collision_and_single_note(self):
+        bridge, ctx = _make_bridge(mc_group_enabled=True)
+        with patch("time.time", return_value=1700000000.123):
+            await bridge._handle_chat(_FakeRequest({"line": "<Alice> 第一句"}))
+            await bridge._handle_chat(_FakeRequest({"line": "<Bob> 第二句"}))
+        self.assertEqual(len(ctx.platform.events), 2)
+        id1 = ctx.platform.events[0].message_obj.message_id
+        id2 = ctx.platform.events[1].message_obj.message_id
+        self.assertNotEqual(id1, id2)
+        self.assertTrue(id1.startswith("mc-1700000000123-"))
+        self.assertTrue(id2.startswith("mc-1700000000123-"))
+        # Exactly one note per injected group message (no duplicate notes)
+        group_notes = [n for n in bridge._notes if n["kind"] == "group"]
+        self.assertEqual(len(group_notes), 2)
+
+        # Private owner chat also records only one note
+        bridge2, _ = _make_bridge(mc_group_enabled=False)
+        await bridge2._handle_chat(_FakeRequest({"line": "<OwnerMC> 单条私聊"}))
+        self.assertEqual(len(bridge2._notes), 1)
+        self.assertEqual(bridge2._notes[0]["kind"], "query")
+
+        # Wakeup records only one note
+        bridge3, _ = _make_bridge(mc_group_enabled=True, wake_interval_seconds=1)
+        tick = 0
+
+        async def one_tick(_):
+            nonlocal tick
+            tick += 1
+            if tick > 1:
+                bridge3._terminated = True
+
+        with patch("asyncio.sleep", side_effect=one_tick):
+            await bridge3._wake_loop()
+        self.assertEqual(len(bridge3._notes), 1)
+        self.assertEqual(bridge3._notes[0]["kind"], "wake")
+
+    async def test_async_disk_io_for_config_and_images(self):
+        import base64
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = Path(tmp) / "mcp_server.json"
+            cfg_path.write_text(json.dumps({
+                "mcpServers": {
+                    "numen": {
+                        "url": "http://10.0.0.2:8765/mcp",
+                        "headers": {"Authorization": "Bearer file-tok"},
+                    }
+                }
+            }), encoding="utf-8")
+
+            bridge, _ = _make_bridge(mcp_url="", mcp_auth_token="", mcp_server_name="numen")
+            with patch.object(mcp_mod, "get_astrbot_data_path", return_value=tmp):
+                await bridge._load_server_config_async()
+                self.assertEqual(bridge._url, "http://10.0.0.2:8765/mcp")
+                self.assertEqual(bridge._headers.get("Authorization"), "Bearer file-tok")
+
+                bridge._connected = True
+                img_b64 = base64.b64encode(b"\x89PNG\r\n\x1a\nfake").decode("ascii")
+                bridge._rpc = AsyncMock(return_value={
+                    "content": [{"type": "image", "mimeType": "image/png", "data": img_b64}]
+                })
+                res = await bridge._call_numen_tool("look", {})
+                self.assertIn("[图像已存至 ", res)
+                saved = list((Path(tmp) / "plugin_data" / main_mod.PLUGIN_NAME / "images").glob("numen_look_*.png"))
+                self.assertEqual(len(saved), 1)
+
+    def test_friend_bindings_comments_and_constants_cleanup(self):
+        const_mod = importlib.import_module(f"{PKG_NAME}.constants")
+        self.assertEqual(const_mod.DEFAULTS["friend_bindings"], "")
+        self.assertNotIn("The_Mountain233", const_mod._MC_SCENE_HINT)
+        self.assertFalse(hasattr(const_mod, "_MC_HINT_MARKER"))
+
+        parsed = McBridge._parse_bindings(
+            "# 注释行\n123456 = Alice，234567: Bob\n  # 缩进注释\n345678 = Charlie\n"
+        )
+        self.assertEqual(parsed, [
+            {"qq": "123456", "mc_name": "Alice"},
+            {"qq": "234567", "mc_name": "Bob"},
+            {"qq": "345678", "mc_name": "Charlie"},
+        ])
+        with self.assertRaises(ValueError):
+            McBridge._parse_bindings("bad_qq = Steve")
+
+    async def test_panel_self_service_apis(self):
+        bridge, _ = _make_bridge(chat_listen_host="0.0.0.0", chat_listen_port=8766, chat_listen_token='tok$1"a')
+
+        # test_mcp
+        bridge._ensure_connected = AsyncMock()
+        bridge._rpc = AsyncMock(return_value={"tools": [{"name": "look"}, {"name": "Lua"}]})
+        bridge._connected = True
+        bridge._url = "http://127.0.0.1:8765/mcp"
+        resp_mcp = await bridge.api_test_mcp()
+        self.assertTrue(resp_mcp.data["ok"])
+        self.assertEqual(resp_mcp.data["tool_count"], 2)
+
+        # test_say
+        panel_mod.request.json = AsyncMock(return_value={"text": "**测试** `OK`"})
+        bridge._say_chunk_via_command = AsyncMock(return_value=True)
+        resp_say = await bridge.api_test_say()
+        self.assertTrue(resp_say.data["ok"])
+        self.assertEqual(resp_say.data["mode"], "command")
+        self.assertEqual(resp_say.data["text"], "测试 OK")
+
+        # script download with host + escaped token
+        panel_mod.request.json = AsyncMock(return_value={"host": "192.168.1.50"})
+        resp_script = await bridge.api_script_download()
+        self.assertTrue(resp_script.data["ok"])
+        self.assertEqual(resp_script.data["url"], "http://192.168.1.50:8766/mc/chat")
+        self.assertTrue(resp_script.data["has_token"])
+        self.assertIn('$Url = "http://192.168.1.50:8766/mc/chat"', resp_script.data["content"])
+        self.assertIn('$Token = "tok`$1`"a"', resp_script.data["content"])
+
+    def test_zero_unused_imports_in_plugin_modules(self):
+        import ast
+
+        for fname in ("main.py", "constants.py", "mcp_client.py", "chat_listener.py", "inject.py", "panel_api.py"):
+            tree = ast.parse((REPO_ROOT / fname).read_text(encoding="utf-8"), fname)
+            imports = []
+            used = set()
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for a in node.names:
+                        imports.append(a.asname or a.name.split(".")[0])
+                elif isinstance(node, ast.ImportFrom):
+                    for a in node.names:
+                        imports.append(a.asname or a.name)
+                elif isinstance(node, ast.Name):
+                    used.add(node.id)
+            unused = [n for n in imports if n not in used and n != "annotations"]
+            self.assertEqual(unused, [], f"{fname} has unused imports: {unused}")
+
+
 if __name__ == "__main__":
     unittest.main()

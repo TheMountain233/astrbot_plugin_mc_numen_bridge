@@ -5,31 +5,15 @@
 from __future__ import annotations
 
 import asyncio
-import base64
-import copy
 import hmac
-import json
-import re
 import time
-from collections import deque
-from pathlib import Path
 
-import aiohttp
 from aiohttp import web
 
 from astrbot.api import logger
-from astrbot.api.event import AstrMessageEvent, filter
-from astrbot.api.message_components import Plain
-from astrbot.api.platform import AstrBotMessage, Group, MessageMember, MessageType
-from astrbot.core.agent.tool import FunctionTool
-from astrbot.api.web import json_response, request
-from astrbot.core.utils.astrbot_path import get_astrbot_data_path
 
 from .constants import (
-    PLUGIN_NAME, PLUGIN_VERSION, _NUMEN_TOOL_SKIP, DEFAULTS,
-    _MC_SCENE_HINT, _MC_HINT_MARKER,
-    _QUERY_TAG_RE, _FROM_ATTR_RE, _SPEAKER_PAREN_RE, _CHAT_LINE_RE, _SAY_LINE_RE,
-    _INT_FIELDS, _STR_FIELDS, _BOOL_FIELDS, _BARE_NAME_RE, _ARROW_ECHO_RE,
+    _CHAT_LINE_RE, _SAY_LINE_RE, _BARE_NAME_RE, _ARROW_ECHO_RE,
 )
 
 
@@ -150,24 +134,23 @@ class ChatListenerMixin:
             else:
                 uid = "mc:server"
                 nick = "系统"
-            self._note("group", shown)
-            self._inject(text, sender_id=uid, sender_name=nick)
+            self._inject(text, sender_id=uid, sender_name=nick,
+                         note_kind="group", note_text=shown)
             return web.json_response({"ok": True, "injected": True})
         if not is_owner:
             # 别人的公屏话只留作旁观，不再转发到那个人的 QQ
-            forwarded = False
             if not self._public_buffer:
                 self._buffer_since = time.time()
             self._public_buffer.append(shown)
             self._note("buffer", shown)
-            return web.json_response({"ok": True, "buffered": True, "forwarded": forwarded})
+            return web.json_response({"ok": True, "buffered": True, "forwarded": False})
         prefix = ""
         if self._public_buffer:
             prefix = "【公屏】\n" + "\n".join(self._public_buffer) + "\n【你对我说】\n"
             self._public_buffer.clear()
             self._buffer_since = 0.0
-        self._note("query", text)
-        self._inject(prefix + text, sender_name=self._str("owner_mc_name"), dedup_text=text)
+        self._inject(prefix + text, sender_name=self._str("owner_mc_name"),
+                     dedup_text=text, note_kind="query", note_text=text)
         return web.json_response({"ok": True, "injected": True})
 
     async def _flush_loop(self):
@@ -186,8 +169,8 @@ class ChatListenerMixin:
                 self._buffer_since = 0.0
                 self._inject("【公屏·旁观】\n" + lines +
                              "\n（以上是公屏看到的，不是直接对你说的。）",
-                             sender_id="mc:public", sender_name="公屏")
-                self._note("flush", f"公屏旁观 {count} 行已递")
+                             sender_id="mc:public", sender_name="公屏",
+                             note_kind="flush", note_text=f"公屏旁观 {count} 行已递")
                 logger.info("[mc_numen_bridge] 公屏旁观已递进来 len=%d", len(lines))
             except asyncio.CancelledError:
                 raise

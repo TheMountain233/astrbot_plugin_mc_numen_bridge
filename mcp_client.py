@@ -6,29 +6,20 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import copy
 import json
 import re
 import time
-from collections import deque
 from pathlib import Path
 
 import aiohttp
-from aiohttp import web
 
 from astrbot.api import logger
-from astrbot.api.event import AstrMessageEvent, filter
-from astrbot.api.message_components import Plain
-from astrbot.api.platform import AstrBotMessage, Group, MessageMember, MessageType
 from astrbot.core.agent.tool import FunctionTool
-from astrbot.api.web import json_response, request
 from astrbot.core.utils.astrbot_path import get_astrbot_data_path
 
 from .constants import (
-    PLUGIN_NAME, PLUGIN_VERSION, _NUMEN_TOOL_SKIP, DEFAULTS,
-    _MC_SCENE_HINT, _MC_HINT_MARKER,
-    _QUERY_TAG_RE, _FROM_ATTR_RE, _SPEAKER_PAREN_RE, _CHAT_LINE_RE, _SAY_LINE_RE,
-    _INT_FIELDS, _STR_FIELDS, _BOOL_FIELDS, _BARE_NAME_RE, _ARROW_ECHO_RE,
+    PLUGIN_NAME, PLUGIN_VERSION, _NUMEN_TOOL_SKIP,
+    _QUERY_TAG_RE, _FROM_ATTR_RE, _SPEAKER_PAREN_RE,
 )
 
 
@@ -38,18 +29,42 @@ class McpToolError(RuntimeError):
 
 class McpMixin:
 
+    @staticmethod
+    def _read_mcp_server_entry(mcp_config: Path, server_name: str) -> tuple[str, dict]:
+        cfg = json.loads(mcp_config.read_text(encoding="utf-8"))
+        srv = (cfg.get("mcpServers") or {}).get(server_name) or {}
+        url = str(srv.get("url") or "").strip()
+        headers = dict(srv.get("headers") or {})
+        return url, headers
+
     def _load_server_config(self):
-        """优先用插件配置里的 mcp_url / mcp_auth_token，否则读 data/mcp_server.json。"""
+        """优先用插件配置里的 mcp_url / mcp_auth_token，否则同步读 data/mcp_server.json。"""
         url = self._str("mcp_url")
         token = self._str("mcp_auth_token")
         headers: dict = {}
         if not url:
             mcp_config = Path(get_astrbot_data_path()) / "mcp_server.json"
             try:
-                cfg = json.loads(mcp_config.read_text(encoding="utf-8"))
-                srv = (cfg.get("mcpServers") or {}).get(self._str("mcp_server_name")) or {}
-                url = str(srv.get("url") or "").strip()
-                headers = dict(srv.get("headers") or {})
+                url, headers = self._read_mcp_server_entry(mcp_config, self._str("mcp_server_name"))
+            except Exception as exc:
+                logger.warning("[mc_numen_bridge] 读 mcp_server.json 失败 error=%s", exc)
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        self._url = url
+        self._headers = headers
+
+    async def _load_server_config_async(self):
+        """异步加载 MCP 配置，避免同步读取 mcp_server.json 阻塞事件循环。"""
+        url = self._str("mcp_url")
+        token = self._str("mcp_auth_token")
+        headers: dict = {}
+        if not url:
+            mcp_config = Path(get_astrbot_data_path()) / "mcp_server.json"
+            server_name = self._str("mcp_server_name")
+            try:
+                url, headers = await asyncio.to_thread(
+                    self._read_mcp_server_entry, mcp_config, server_name
+                )
             except Exception as exc:
                 logger.warning("[mc_numen_bridge] 读 mcp_server.json 失败 error=%s", exc)
         if token:
@@ -179,7 +194,7 @@ class McpMixin:
                 return
             self._connected = False
             self._session_id = ""
-            self._load_server_config()
+            await self._load_server_config_async()
             if not self._url:
                 raise RuntimeError("未配置 MCP 地址")
             init_res = await self._rpc("initialize", {
@@ -220,12 +235,9 @@ class McpMixin:
                 mime = str(item.get("mimeType") or "image/png")
                 ext = "jpg" if "jpeg" in mime else "png"
                 try:
-                    raw = base64.b64decode(data)
-                    out_dir = self._image_dir()
-                    out_dir.mkdir(parents=True, exist_ok=True)
-                    path = out_dir / f"numen_{name}_{int(time.time() * 1000)}.{ext}"
-                    path.write_bytes(raw)
-                    self._prune_images(out_dir)
+                    path = await asyncio.to_thread(
+                        self._save_image_sync, self._image_dir(), name, ext, data
+                    )
                     parts.append(f"[图像已存至 {path}]")
                 except Exception as exc:
                     parts.append(f"[图像解码失败 {type(exc).__name__}]")
@@ -329,6 +341,15 @@ class McpMixin:
         """解码出的图片放插件自己的数据目录，不堆在 data/temp。"""
         return Path(get_astrbot_data_path()) / "plugin_data" / PLUGIN_NAME / "images"
 
+    @classmethod
+    def _save_image_sync(cls, out_dir: Path, name: str, ext: str, data: str) -> Path:
+        raw = base64.b64decode(data)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        path = out_dir / f"numen_{name}_{int(time.time() * 1000)}.{ext}"
+        path.write_bytes(raw)
+        cls._prune_images(out_dir)
+        return path
+
     @staticmethod
     def _prune_images(out_dir: Path, keep_seconds: float = 86400.0, keep_max: int = 200) -> None:
         """清掉过期的图片，并只留最近 keep_max 张。"""
@@ -375,13 +396,10 @@ class McpMixin:
             speaker = self._query_speaker(match.group(1)).casefold()
             if speaker and speaker == self_name:
                 continue
-            if owner:
-                if speaker == owner:
-                    mine.append(body)
-                else:
-                    others.append(body)
-            else:
+            if speaker == owner:
                 mine.append(body)
+            else:
+                others.append(body)
         return mine, others
 
     async def _poll_loop(self):

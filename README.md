@@ -125,12 +125,12 @@ MIT © TheMountain233，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.j
 | `friend_bridge_enabled` | bool | `false` | 打开后启用 QQ 好友私聊接入：对照表里的 QQ 发来私聊会以本人身份进对话，只在 QQ 里回，不自动转公屏 |
 | `friend_bindings` | string | 空 | 好友对照表，一行一条 `QQ号 = MC 名`，最多 20 条。对照表按个人填，仓库里默认留空 |
 | `say_mode` | string | `command` | 回复怎么说进游戏：`command` 用 `/say` 发真公屏（所有人可见，需要 OP；Numen command 权限为 ask 时会先问主人），失败自动回退 `tool`（Numen say，仅主人可见） |
-| `owner_mc_name` | string | 空（必填） | **必填**。主人在 MC 里的名字；公屏和 `<query>` 都只认这个名字说的话，留空则游戏里的话全部不进 |
+| `owner_mc_name` | string | 空（必填） | **必填**。主人在 MC 里的名字；MCP `<query>` 和假私聊模式只认这个名字说的话，留空则不识别主人（注意：开启 `mc_group_enabled=true` 后，公屏监听收到的公屏消息仍会以 `mc:<玩家名>` / `mc:server` 身份进入 MC 群会话，但无法识别哪位是主人；假私聊模式下非主人公屏内容也会按 `public_flush_seconds` 投递旁观） |
 | `self_mc_name` | string | 空 | 我在 MC 里的名字；自己说的话会被丢掉 |
 | `max_buffer` | int | `40` | 公屏旁观缓冲最多存多少行 |
 | `public_flush_seconds` | int | `30` | 大于 0 时每隔这么久把旁观内容单独投递一次；`0` 关闭，只在主人说话时附带 |
 | `wake_interval_seconds` | int | `0` | 【实验性功能】定时唤醒间隔（秒）；`0` 关闭。大于 0 时每隔这么久注入一条唤醒消息 |
-| `wake_prompt` | string | 空 | 定时唤醒注入的消息正文；留空用内置默认「定时唤醒：去做点什么。若之前已有命令或目标，则继续遵循。」 |
+| `wake_prompt` | string | 空 | 定时唤醒注入的消息正文；留空用内置默认「定时唤醒：去做点什么，不要干杵着。若之前已有命令或目标，则继续遵循。」 |
 | `wake_swallow_reply` | bool | `false` | 【实验性功能】定时唤醒那一轮是否吞掉回复：开=不发出去（只是醒着动一动）；关=跟普通说话一样把回复说进游戏。该轮混进玩家真话时不吞 |
 | `mc_scene_prompt` | string | 空 | MC 群窗口每轮请求追加的 system prompt 提示词；留空用内置的【Minecraft 现场】提示 |
 
@@ -140,13 +140,13 @@ MIT © TheMountain233，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.j
 
 `pc/` 目录里有三个文件：
 
-- `mc-chat.ps1`：主脚本，持续 `Get-Content -Wait` 跟踪 `logs\latest.log`，把聊天行（`[CHAT] <名> 内容`、1.19+ 的 `<名> 内容`、`[名] 内容` 都认）POST 到 `http://<AstrBot 所在机器 IP>:端口/mc/chat`（默认只监听 `127.0.0.1`）。
+- `mc-chat.ps1`：主脚本，基于 `.NET FileStream + StreamReader` 持续跟踪 `logs\latest.log`（支持游戏重启后的日志轮转/截断自动重开，单实例互斥防双开，失败带时间戳提示并指数退避），把 `[CHAT]` 行 POST 到 `http://<AstrBot 所在机器 IP>:端口/mc/chat`（默认只监听 `127.0.0.1`，支持可选 `$Token` 鉴权）。也可直接在 WebUI 面板中一键下载已预填地址、端口与令牌的脚本。
 - `双击启动.bat`：双击即用，会留一个小黑窗显示状态；关窗即停止。
 - `双击启动-隐藏.vbs`：双击后完全无窗口（出错也看不到，建议先用 `.bat` 确认能跑）。
 
 ### 使用步骤
 
-1. 改 `mc-chat.ps1` 里的 `$Url`，把 IP 换成 AstrBot 所在机器的局域网地址、端口换成 `chat_listen_port`。
+1. 在 WebUI 面板一键下载预填好的 `mc-chat.ps1`，或手动改 `mc-chat.ps1` 里的 `$Url`（以及可选的 `$Token`）。
 2. 把 `pc/` 里的三个文件复制到 Minecraft 版本的根目录，也就是 `logs\latest.log` 的上一层（例如 `...\versions\1.20.1-Forge_47.4.16\`）。
 3. 双击 `双击启动.bat`（或 `双击启动-隐藏.vbs`）。启动后玩 MC 即可。
 
@@ -163,7 +163,7 @@ MIT © TheMountain233，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.j
 
 - `<你> 内容`（`owner_mc_name` 匹配）：直接注入，附带缓冲里攒下的公屏内容。
 - 其他人的话、系统行：进缓冲，标记为 `〔系统〕`。
-- 我自己的 `/say` 回声（`[Hikari] 内容` 这种方括号行）也按 `self_mc_name` 丢掉。
+- 我自己的 `/say` 回声（`[Bot] 内容` 这种方括号行）也按 `self_mc_name` 丢掉。
 - 我自己的话（`self_mc_name`，含 `<你的名字> 内容` 和 `你的名字: 内容` 两种写法）：丢弃。
 
 ## 与陪伴插件联动（可选）
@@ -200,7 +200,7 @@ MIT © TheMountain233，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.j
 
 ## 已知限制
 
-- `<query>` 只用 `owner_mc_name` 核对发言人（`from="player@… (名字)"`），对不上的直接丢掉并记日志；`owner_mc_name` 留空时一条也不认（宁可漏听），必须先填上。
+- `<query>` 只用 `owner_mc_name` 核对发言人（`from="player@… (名字)"`），对不上的直接丢掉并记日志；`owner_mc_name` 留空时 `<query>` 一律不认（宁可漏听）。但若开启了 `mc_group_enabled=true`，公屏监听收到的公屏行仍会以 `mc:<玩家名>` / `mc:server` 身份注入 MC 群会话（只是无法识别主人并映射到 `owner_qq`）；假私聊模式下非主人公屏内容也会按 `public_flush_seconds` 投递旁观。
 - 提到的“公屏旁观”会周期性触发模型调用，长时间挂机会持续消耗额度。
 - 注入消息的 `session_id` 固定按 `owner_qq` 构造，只适配 OneBot（aiocqhttp）类的私聊会话。
 - 公屏脚本依赖 `latest.log` 的 `[CHAT]` 格式，模组日志格式不同或用了其他启动器时需自行调整路径与正则。

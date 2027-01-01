@@ -5,31 +5,25 @@
 from __future__ import annotations
 
 import asyncio
-import base64
-import copy
-import json
 import re
-import time
-from collections import deque
 from pathlib import Path
 
-import aiohttp
-from aiohttp import web
-
 from astrbot.api import logger
-from astrbot.api.event import AstrMessageEvent, filter
-from astrbot.api.message_components import Plain
-from astrbot.api.platform import AstrBotMessage, Group, MessageMember, MessageType
-from astrbot.core.agent.tool import FunctionTool
 from astrbot.api.web import json_response, request
-from astrbot.core.utils.astrbot_path import get_astrbot_data_path
 
 from .constants import (
-    PLUGIN_NAME, PLUGIN_VERSION, _NUMEN_TOOL_SKIP, DEFAULTS,
-    _MC_SCENE_HINT, _MC_HINT_MARKER,
-    _QUERY_TAG_RE, _FROM_ATTR_RE, _SPEAKER_PAREN_RE, _CHAT_LINE_RE, _SAY_LINE_RE,
-    _INT_FIELDS, _STR_FIELDS, _BOOL_FIELDS, _BARE_NAME_RE, _ARROW_ECHO_RE,
+    PLUGIN_VERSION, _INT_FIELDS, _STR_FIELDS, _BOOL_FIELDS,
 )
+
+
+def _ps_escape_dquote(val: str) -> str:
+    """转义 PowerShell 双引号字符串内的特殊字符。"""
+    return (str(val or "")
+            .replace("`", "``")
+            .replace('"', '`"')
+            .replace("$", "`$")
+            .replace("\r", "")
+            .replace("\n", ""))
 
 
 class PanelApiMixin:
@@ -156,7 +150,7 @@ class PanelApiMixin:
             return json_response({"ok": False, "error": "没有要改的项"}, status_code=400)
 
         if "owner_mc_name" in changes and not changes["owner_mc_name"]:
-            notes.append("owner_mc_name 为空，游戏里的 <query> 将全部不认")
+            notes.append("owner_mc_name 为空，MCP <query> 与假私聊主人识别将不生效")
 
         before = {k: self._raw(k) for k in ("chat_listen_enabled", "chat_listen_host",
                                             "chat_listen_port", "chat_listen_token",
@@ -212,3 +206,126 @@ class PanelApiMixin:
         return json_response({"ok": True, "saved": saved, "changed": sorted(changes),
                               "notes": notes, "config": self._config_payload(),
                               "status": self._status_payload()})
+
+    async def api_test_mcp(self):
+        """面板自助测试：主动执行 MCP initialize 握手并拉取 tools/list。"""
+        try:
+            await self._ensure_connected(force=True)
+            res = await self._rpc("tools/list", {}, timeout=15)
+            tools = [str(t.get("name") or "") for t in ((res or {}).get("tools") or [])
+                     if isinstance(t, dict) and t.get("name")]
+            return json_response({
+                "ok": True,
+                "url": self._url,
+                "connected": bool(self._connected),
+                "tool_count": len(tools),
+                "tools": tools[:25],
+                "status": self._status_payload(),
+            })
+        except Exception as exc:
+            self._connected = False
+            return json_response({
+                "ok": False,
+                "url": self._url,
+                "error": f"{type(exc).__name__}: {str(exc)[:200]}",
+                "status": self._status_payload(),
+            })
+
+    async def api_test_say(self):
+        """面板自助测试：按当前 say_mode 向游戏发送一条测试消息。"""
+        try:
+            payload = await request.json(default={})
+        except Exception:
+            payload = {}
+        if not isinstance(payload, dict):
+            payload = {}
+        companion = self._str("companion_name")
+        if not companion:
+            return json_response({"ok": False, "error": "请先配置并保存 companion_name（同伴名）"})
+        raw_text = str(payload.get("text") or "").strip() or "MC星灵桥测试消息"
+        chunks = self._split_mc_chunks(raw_text, max_len=self._MC_SAY_MAX_LEN)
+        if not chunks:
+            return json_response({"ok": False, "error": "测试消息清洗后为空"})
+        use_command = self._str("say_mode").lower() != "tool"
+        used_modes: list[str] = []
+        try:
+            for idx, chunk in enumerate(chunks):
+                if idx > 0:
+                    await asyncio.sleep(self._MC_SAY_INTERVAL)
+                said = False
+                if use_command:
+                    said = await self._say_chunk_via_command(chunk)
+                    if said:
+                        used_modes.append("command")
+                if not said:
+                    await self._tool("say", {"companion": companion, "text": chunk}, timeout=20)
+                    used_modes.append("tool(fallback)" if use_command else "tool")
+            self._note("say", f"[测试] {chunks[0][:70]}")
+            return json_response({
+                "ok": True,
+                "mode": ", ".join(dict.fromkeys(used_modes)),
+                "chunks": len(chunks),
+                "text": " ".join(chunks),
+                "status": self._status_payload(),
+            })
+        except Exception as exc:
+            return json_response({
+                "ok": False,
+                "error": f"{type(exc).__name__}: {str(exc)[:200]}",
+                "status": self._status_payload(),
+            })
+
+    @staticmethod
+    def _read_script_template(path: Path) -> str:
+        return path.read_text(encoding="utf-8-sig")
+
+    async def api_script_download(self):
+        """生成已预填当前监听地址、端口与令牌的 pc/mc-chat.ps1 脚本内容。"""
+        try:
+            payload = await request.json(default={})
+        except Exception:
+            payload = {}
+        if not isinstance(payload, dict):
+            payload = {}
+        host = str(payload.get("host") or "").strip()
+        if not host:
+            cfg_host = self._str("chat_listen_host") or "127.0.0.1"
+            host = "127.0.0.1" if cfg_host in ("0.0.0.0", "::", "") else cfg_host
+        # 去掉可能自带的协议头和路径，保留纯主机/IP
+        host = re.sub(r"^https?://", "", host, flags=re.I).split("/", 1)[0].strip()
+        if not host or any(c in host for c in ('"', "'", "`", "$", "\r", "\n", " ")):
+            return json_response({"ok": False, "error": "主机地址格式不正确"}, status_code=400)
+        port = self._int("chat_listen_port")
+        # 若 host 已经含端口（非 IPv6），不重复拼端口
+        if ":" in host and not host.startswith("["):
+            url = f"http://{host}/mc/chat"
+        else:
+            url = f"http://{host}:{port}/mc/chat"
+        token = self._str("chat_listen_token")
+        tpl_path = Path(__file__).resolve().parent / "pc" / "mc-chat.ps1"
+        try:
+            script = await asyncio.to_thread(self._read_script_template, tpl_path)
+        except Exception as exc:
+            return json_response({"ok": False, "error": f"读取脚本模板失败：{type(exc).__name__}"},
+                                 status_code=500)
+        safe_url = _ps_escape_dquote(url)
+        safe_token = _ps_escape_dquote(token)
+        script = re.sub(
+            r'(?m)^\$Url\s*=\s*"[^"]*"',
+            lambda _: f'$Url = "{safe_url}"',
+            script,
+            count=1,
+        )
+        script = re.sub(
+            r'(?m)^\$Token\s*=\s*"[^"]*"',
+            lambda _: f'$Token = "{safe_token}"',
+            script,
+            count=1,
+        )
+        return json_response({
+            "ok": True,
+            "filename": "mc-chat.ps1",
+            "url": url,
+            "has_token": bool(token),
+            "content": script,
+        })

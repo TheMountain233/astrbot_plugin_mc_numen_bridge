@@ -5,31 +5,15 @@
 from __future__ import annotations
 
 import asyncio
-import base64
-import copy
-import json
 import re
 import time
-from collections import deque
-from pathlib import Path
-
-import aiohttp
-from aiohttp import web
 
 from astrbot.api import logger
-from astrbot.api.event import AstrMessageEvent, filter
+from astrbot.api.event import AstrMessageEvent
 from astrbot.api.message_components import Plain
 from astrbot.api.platform import AstrBotMessage, Group, MessageMember, MessageType
-from astrbot.core.agent.tool import FunctionTool
-from astrbot.api.web import json_response, request
-from astrbot.core.utils.astrbot_path import get_astrbot_data_path
 
-from .constants import (
-    PLUGIN_NAME, PLUGIN_VERSION, _NUMEN_TOOL_SKIP, DEFAULTS,
-    _MC_SCENE_HINT, _MC_HINT_MARKER,
-    _QUERY_TAG_RE, _FROM_ATTR_RE, _SPEAKER_PAREN_RE, _CHAT_LINE_RE, _SAY_LINE_RE,
-    _INT_FIELDS, _STR_FIELDS, _BOOL_FIELDS, _BARE_NAME_RE, _ARROW_ECHO_RE,
-)
+from .constants import _MC_SCENE_HINT
 
 
 class InjectMixin:
@@ -51,7 +35,8 @@ class InjectMixin:
             pass
 
     def _inject(self, text: str, *, sender_id: str = "", sender_name: str = "",
-                group: bool | None = None, wakeup: bool = False, dedup_text: str = ""):
+                group: bool | None = None, wakeup: bool = False, dedup_text: str = "",
+                note_kind: str = "", note_text: str = ""):
         """把一句话塞进对话管线。
 
         默认按 ``mc_group_enabled`` 走：开着一个 MC 专属群会话（群号见
@@ -60,6 +45,7 @@ class InjectMixin:
 
         sender_id / sender_name：发言人在 MC 里的身份（别人的话也照这个名字走）。
         dedup_text：用于去重的原始发言文本（未拼接【公屏】等前缀）。
+        note_kind / note_text：可选的动态日志类别与摘要（每次注入只记一笔，避免重复）。
         """
         if not text:
             return
@@ -87,9 +73,10 @@ class InjectMixin:
             logger.warning("[mc_numen_bridge] 未配置 owner_qq / bot_self_id，游戏里的话没接进来")
             return
         use_group = self._bool("mc_group_enabled") if group is None else bool(group)
+        self._msg_seq = getattr(self, "_msg_seq", 0) + 1
         msg = AstrBotMessage()
         msg.self_id = bot_id
-        msg.message_id = f"mc-{int(time.time() * 1000)}"
+        msg.message_id = f"mc-{int(time.time() * 1000)}-{self._msg_seq}"
         msg.sender = MessageMember(user_id=uid, nickname=str(sender_name or ""))
         msg.message = [Plain(text)]
         msg.message_str = text
@@ -114,10 +101,10 @@ class InjectMixin:
             # 只点亮 is_wake 会被群聊身份校验挡掉、没人接话（0.5.3 实测），先保持必醒。
             event.is_wake = True
             event.is_at_or_wake_command = True
-            self._note("group", text[:80])
-        else:
-            self._note("inject", text[:80])
         platform.commit_event(event)
+        kind = note_kind or ("wake" if wakeup else ("group" if use_group else "inject"))
+        summary = note_text if note_text else ("定时唤醒" if wakeup else text[:80])
+        self._note(kind, summary)
         logger.info("[mc_numen_bridge] %s message_id=%s who=%s len=%d way=%s",
                     "定时唤醒进来了" if wakeup else "游戏里的话进来了",
                     msg.message_id, uid, len(text), "group" if use_group else "private")
@@ -142,38 +129,12 @@ class InjectMixin:
                              sender_id=wake_sender_id,
                              sender_name=wake_sender_name,
                              group=use_group,
-                             wakeup=True)
-                self._note("wake", "定时唤醒")
+                             wakeup=True,
+                             note_kind="wake",
+                             note_text="定时唤醒")
             except Exception as exc:
                 logger.warning("[mc_numen_bridge] 定时唤醒失败 error_type=%s error=%s",
                                type(exc).__name__, str(exc)[:160])
-
-    async def _send_qq_private(self, qq: str, text: str) -> bool:
-        platform_id = self._str("platform_id")
-        platform = self.context.get_platform_inst(platform_id)
-        if platform is None:
-            logger.warning("[mc_numen_bridge] 找不到平台 %s，好友的话没送到 QQ", platform_id)
-            return False
-        try:
-            from astrbot.core.message.components import Plain
-            from astrbot.core.message.message_event_result import MessageChain
-            from astrbot.core.platform.message_session import MessageSession
-            from astrbot.core.platform.message_type import MessageType
-        except Exception as exc:  # pragma: no cover
-            logger.warning("[mc_numen_bridge] 导入消息组件失败 %s", type(exc).__name__)
-            return False
-        session = MessageSession(platform_id, MessageType.FRIEND_MESSAGE, str(qq))
-        try:
-            await platform.send_by_session(session, MessageChain([Plain(text)]))
-        except Exception as exc:
-            logger.warning("[mc_numen_bridge] 发 QQ 私聊失败 qq=%s error=%s: %s",
-                           qq, type(exc).__name__, str(exc)[:120])
-            self._note("friend", f"发 QQ {qq} 失败")
-            return False
-        self._mark_echo("mc2qq", str(qq), text)
-        self._note("friend", f"公屏 -> QQ {qq}: {text[:60]}")
-        logger.info("[mc_numen_bridge] 公屏已转发给 QQ %s len=%d", qq, len(text))
-        return True
 
     async def _friend_qq_to_mc_impl(self, event: AstrMessageEvent):
         """对照表里的 QQ 好友发私聊：只记一笔，交给正常对话管线在 QQ 里回。
@@ -388,22 +349,6 @@ class InjectMixin:
             if not await self._say_chunk_via_command(chunk):
                 return False
         return True
-
-    def _mark_echo(self, kind: str, target: str, text: str) -> None:
-        self._echo.append({"at": time.time(), "kind": kind, "target": target,
-                           "text": text.strip()[:500]})
-
-    def _take_echo(self, kind: str, target: str, text: str, window: float = 20.0) -> bool:
-        """window 秒内同一个文本刚由我发出过，就当回声丢掉。"""
-        now = time.time()
-        needle = text.strip()[:500]
-        for item in reversed(list(self._echo)):
-            if now - item["at"] > window:
-                continue
-            if item["kind"] == kind and item["target"] == target and item["text"] == needle:
-                self._echo.remove(item)
-                return True
-        return False
 
     def _note(self, kind: str, text: str) -> None:
         self._notes.append({
