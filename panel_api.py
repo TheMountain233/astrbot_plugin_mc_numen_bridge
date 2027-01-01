@@ -46,6 +46,8 @@ class PanelApiMixin:
             "chat_listen_enabled": self._bool("chat_listen_enabled"),
             "chat_listen_host": self._str("chat_listen_host"),
             "chat_listen_port": self._int("chat_listen_port"),
+            "chat_listen_token_set": bool(self._str("chat_listen_token")),
+            "chat_listen_insecure": self._is_chat_listen_insecure(),
             "buffer_count": len(self._public_buffer),
             "max_buffer": self._int("max_buffer"),
             "public_flush_seconds": self._int("public_flush_seconds"),
@@ -72,6 +74,8 @@ class PanelApiMixin:
         cfg["mcp_auth_token_from_file"] = (not self._str("mcp_auth_token")) and bool(
             (self._headers.get("Authorization") or self._headers.get("authorization"))
         )
+        cfg["chat_listen_token"] = ""
+        cfg["chat_listen_token_set"] = bool(self._str("chat_listen_token"))
         for key in _INT_FIELDS:
             cfg[key] = self._int(key)
         for key in _BOOL_FIELDS:
@@ -111,13 +115,14 @@ class PanelApiMixin:
         if "say_mode" in changes and changes["say_mode"] not in ("command", "tool"):
             return json_response({"ok": False, "error": "say_mode 只能是 command 或 tool"},
                                  status_code=400)
-        token = payload.get("mcp_auth_token")
-        if isinstance(token, str) and token.strip():
-            token = token.strip()
-            if token == "__CLEAR__":
-                changes["mcp_auth_token"] = ""
-            else:
-                changes["mcp_auth_token"] = token[:500]
+        for secret_key in ("mcp_auth_token", "chat_listen_token"):
+            token = payload.get(secret_key)
+            if isinstance(token, str) and token.strip():
+                token = token.strip()
+                if token == "__CLEAR__":
+                    changes[secret_key] = ""
+                else:
+                    changes[secret_key] = token[:500]
         for key, (low, high) in _INT_FIELDS.items():
             if key not in payload:
                 continue
@@ -154,7 +159,8 @@ class PanelApiMixin:
             notes.append("owner_mc_name 为空，游戏里的 <query> 将全部不认")
 
         before = {k: self._raw(k) for k in ("chat_listen_enabled", "chat_listen_host",
-                                            "chat_listen_port",
+                                            "chat_listen_port", "chat_listen_token",
+                                            "max_buffer",
                                             "mcp_url", "mcp_auth_token", "mcp_server_name")}
         target.update(changes)
         saved = True
@@ -169,18 +175,33 @@ class PanelApiMixin:
                 return json_response({"ok": False, "error": "保存失败：" + str(exc)[:120]},
                                      status_code=500)
 
+        if "max_buffer" in changes and before.get("max_buffer") != self._raw("max_buffer"):
+            self._resize_public_buffer()
+            notes.append(f"公屏缓冲上限已调整为 {self._public_buffer.maxlen} 行")
+
         listen_changed = any(before.get(k) != self._raw(k) for k in
                              ("chat_listen_enabled", "chat_listen_host", "chat_listen_port"))
+        token_changed = before.get("chat_listen_token") != self._raw("chat_listen_token")
         mcp_changed = any(before.get(k) != self._raw(k) for k in
                           ("mcp_url", "mcp_auth_token", "mcp_server_name"))
         if listen_changed:
             await self._restart_web_listener()
             notes.append("公屏监听已按新设置重启")
+        elif token_changed:
+            notes.append("公屏监听鉴权令牌已更新")
+        if self._is_chat_listen_insecure():
+            host = self._str("chat_listen_host")
+            port = self._int("chat_listen_port")
+            if not listen_changed:
+                logger.warning(
+                    "[mc_numen_bridge] 安全警告：公屏监听绑定在 %s:%d 且未设置 chat_listen_token，"
+                    "非本机来源均可伪造公屏消息！建议设置 chat_listen_token 或改回 127.0.0.1",
+                    host, port,
+                )
+            notes.append(f"安全警告：公屏监听绑定在 {host}:{port} 且未设鉴权令牌，请尽快设置 chat_listen_token 或改回 127.0.0.1")
         if mcp_changed:
-            self._connected = False
-            self._session_id = ""
-            self._load_server_config()
-            notes.append("MCP 设置已更新，正在重连")
+            await self._restart_poll_loop()
+            notes.append("MCP 设置已更新，已重启轮询并重新拉取工具")
 
         if "wake_interval_seconds" in changes:
             await self._restart_wake_loop()

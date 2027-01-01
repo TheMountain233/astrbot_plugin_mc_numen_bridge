@@ -58,6 +58,7 @@ class McBridge(McpMixin, ChatListenerMixin, InjectMixin, PanelApiMixin, Star):
         self._wake_task: asyncio.Task | None = None
         self._web_runner = None
         self._http: aiohttp.ClientSession | None = None
+        self._mcp_lock = asyncio.Lock()
         self._session_id = ""
         self._rid = 0
         self._url = ""
@@ -73,6 +74,30 @@ class McBridge(McpMixin, ChatListenerMixin, InjectMixin, PanelApiMixin, Star):
         self._recent_injects: deque[dict] = deque(maxlen=20)
         logger.info("[mc_numen_bridge] 已就位（版本 %s，AI 生成）", PLUGIN_VERSION)
 
+    def _resize_public_buffer(self):
+        """按当前 max_buffer 配置重建公屏缓冲区。"""
+        new_max = max(1, self._int("max_buffer"))
+        if self._public_buffer.maxlen != new_max:
+            self._public_buffer = deque(self._public_buffer, maxlen=new_max)
+
+    async def _restart_poll_loop(self):
+        """主动取消并重启 MCP 轮询；重置连接与工具状态，重连后重新拉取工具。"""
+        task = self._task
+        self._task = None
+        if task:
+            task.cancel()
+            try:
+                await task
+            except (asyncio.CancelledError, Exception):
+                pass
+        async with self._get_mcp_lock():
+            self._connected = False
+            self._session_id = ""
+            self._unregister_numen_tools()
+            self._load_server_config()
+        if not self._terminated:
+            self._task = asyncio.create_task(self._poll_loop())
+
     async def _restart_wake_loop(self):
         """按当前配置启停定时唤醒。"""
         task = self._wake_task
@@ -87,23 +112,25 @@ class McBridge(McpMixin, ChatListenerMixin, InjectMixin, PanelApiMixin, Star):
             self._wake_task = asyncio.create_task(self._wake_loop())
 
     async def _restart_web_listener(self):
-        """按当前配置启停公屏监听（不牵连 MCP 轮询）。"""
-        task = self._web_task
-        self._web_task = None
-        if task:
-            task.cancel()
-            try:
-                await task
-            except (asyncio.CancelledError, Exception):
-                pass
+        """按当前配置同步启停公屏监听与旁观投递循环（不牵连 MCP 轮询）。"""
+        for attr in ("_web_task", "_flush_task"):
+            task = getattr(self, attr, None)
+            setattr(self, attr, None)
+            if task:
+                task.cancel()
+                try:
+                    await task
+                except (asyncio.CancelledError, Exception):
+                    pass
         if self._web_runner is not None:
             try:
                 await self._web_runner.cleanup()
             except Exception:
                 pass
             self._web_runner = None
-        if self._bool("chat_listen_enabled"):
+        if self._bool("chat_listen_enabled") and not self._terminated:
             self._web_task = asyncio.create_task(self._start_web())
+            self._flush_task = asyncio.create_task(self._flush_loop())
         else:
             logger.info("[mc_numen_bridge] 公屏监听已关闭")
 
@@ -256,12 +283,4 @@ class McBridge(McpMixin, ChatListenerMixin, InjectMixin, PanelApiMixin, Star):
         if self._http and not self._http.closed:
             await self._http.close()
         self._task = self._web_task = self._flush_task = self._wake_task = None
-        if self._numen_tools:
-            try:
-                mgr = getattr(getattr(self.context, "provider_manager", None), "llm_tools", None)
-                for name in self._numen_tools:
-                    mgr.remove_func(name)
-                self._numen_tools = []
-                self._tools_registered = False
-            except Exception:
-                pass
+        self._unregister_numen_tools()

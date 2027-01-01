@@ -117,8 +117,9 @@ MIT © TheMountain233，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.j
 | `poll_wait_seconds` | int | `20` | 每轮 `get_events` 最多等多久；有动静立刻返回 |
 | `backoff_seconds` | int | `5` | 轮询断了之后的重连间隔 |
 | `chat_listen_enabled` | bool | `true` | 是否开公屏监听端口 |
-| `chat_listen_host` | string | `127.0.0.1` | 监听地址；默认只听本机。PC 在另一台机器上时改成 `0.0.0.0` 或本机局域网 IP（接口无鉴权，只放可信局域网） |
+| `chat_listen_host` | string | `127.0.0.1` | 监听地址；默认只听本机。PC 在另一台机器上时改成 `0.0.0.0` 或本机局域网 IP（强烈建议配合 `chat_listen_token` 使用） |
 | `chat_listen_port` | int | `8766` | 监听端口 |
+| `chat_listen_token` | string | 空 | 可选公屏监听鉴权令牌；留空不校验（适合本机 127.0.0.1），填写后 `/mc/chat` 需带 `X-Bridge-Token` 或 `Authorization: Bearer` 请求头 |
 | `mc_group_enabled` | bool | `false` | 【实验性功能】是否启用 MC 群会话：开=游戏里的话都进下面那个群窗口，每条带发言人；关=退回旧的假私聊（塞进主人或对应 QQ 的私聊窗口） |
 | `mc_group_id` | string | `mc` | MC 群会话的群号，只是本地标识（会话形如 `<平台>:GroupMessage:<这个值>`），别填真实 QQ 群号 |
 | `friend_bridge_enabled` | bool | `false` | 打开后启用 QQ 好友私聊接入：对照表里的 QQ 发来私聊会以本人身份进对话，只在 QQ 里回，不自动转公屏 |

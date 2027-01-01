@@ -32,6 +32,10 @@ from .constants import (
 )
 
 
+class McpToolError(RuntimeError):
+    """MCP tools/call 返回 isError=True 时抛出的工具级错误。"""
+
+
 class McpMixin:
 
     def _load_server_config(self):
@@ -62,23 +66,70 @@ class McpMixin:
         return headers
 
     @staticmethod
-    def _parse_body(text: str) -> dict | None:
-        text = (text or "").strip()
-        if not text:
+    def _select_rpc_candidate(candidates: list[dict], expected_id: int | None = None) -> dict | None:
+        if not candidates:
+            return None
+        if expected_id is not None:
+            for obj in reversed(candidates):
+                if obj.get("id") == expected_id:
+                    return obj
+            for obj in reversed(candidates):
+                if "result" in obj or "error" in obj:
+                    return obj
+            return None
+        for obj in reversed(candidates):
+            if "result" in obj or "error" in obj:
+                return obj
+        return candidates[-1]
+
+    @classmethod
+    def _parse_body(cls, text: str, expected_id: int | None = None) -> dict | None:
+        raw = (text or "").strip()
+        if not raw:
             return None
         try:
-            return json.loads(text)
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict):
+                return parsed
+            if isinstance(parsed, list):
+                dicts = [item for item in parsed if isinstance(item, dict)]
+                return cls._select_rpc_candidate(dicts, expected_id=expected_id)
         except Exception:
             pass
-        for line in text.splitlines():
+
+        # SSE 解析：按空行切分事件块、合并块内多行 data:
+        normalized = raw.replace("\r\n", "\n").replace("\r", "\n")
+        candidates: list[dict] = []
+        data_lines: list[str] = []
+
+        def _flush_block():
+            if not data_lines:
+                return
+            chunk = "\n".join(data_lines).strip()
+            data_lines.clear()
+            if not chunk:
+                return
+            try:
+                obj = json.loads(chunk)
+            except Exception:
+                return
+            if isinstance(obj, dict):
+                candidates.append(obj)
+            elif isinstance(obj, list):
+                candidates.extend(item for item in obj if isinstance(item, dict))
+
+        for line in normalized.split("\n"):
+            if line == "":
+                _flush_block()
+                continue
             if line.startswith("data:"):
-                chunk = line[5:].strip()
-                if chunk:
-                    try:
-                        return json.loads(chunk)
-                    except Exception:
-                        continue
-        return None
+                val = line[5:]
+                if val.startswith(" "):
+                    val = val[1:]
+                data_lines.append(val)
+        _flush_block()
+
+        return cls._select_rpc_candidate(candidates, expected_id=expected_id)
 
     async def _rpc(self, method: str, params: dict | None = None, *,
                    notify: bool = False, timeout: float = 30):
@@ -86,12 +137,14 @@ class McpMixin:
             return None
         if self._http is None or self._http.closed:
             self._http = aiohttp.ClientSession()
-        body = {"jsonrpc": "2.0", "method": method}
+        body: dict = {"jsonrpc": "2.0", "method": method}
         if params is not None:
             body["params"] = params
+        req_id: int | None = None
         if not notify:
             self._rid += 1
-            body["id"] = self._rid
+            req_id = self._rid
+            body["id"] = req_id
         async with self._http.post(
             self._url, json=body, headers=self._base_headers(),
             timeout=aiohttp.ClientTimeout(total=timeout),
@@ -99,29 +152,55 @@ class McpMixin:
             sid = resp.headers.get("Mcp-Session-Id")
             if sid:
                 self._session_id = sid
+            status = resp.status
             text = await resp.text()
-        payload = self._parse_body(text)
+        if status >= 400:
+            summary = " ".join((text or "").split())[:200]
+            raise RuntimeError(f"HTTP {status}: {summary}" if summary else f"HTTP {status}")
+        if notify:
+            return None
+        payload = self._parse_body(text, expected_id=req_id)
         if payload is None:
             return None
         if payload.get("error"):
             raise RuntimeError(str(payload["error"])[:200])
         return payload.get("result")
 
+    def _get_mcp_lock(self) -> asyncio.Lock:
+        lock = getattr(self, "_mcp_lock", None)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._mcp_lock = lock
+        return lock
+
+    async def _ensure_connected(self, *, force: bool = False):
+        async with self._get_mcp_lock():
+            if self._connected and not force:
+                return
+            self._connected = False
+            self._session_id = ""
+            self._load_server_config()
+            if not self._url:
+                raise RuntimeError("未配置 MCP 地址")
+            init_res = await self._rpc("initialize", {
+                "protocolVersion": "2025-03-26", "capabilities": {},
+                "clientInfo": {"name": "astrbot-mc-bridge", "version": PLUGIN_VERSION},
+            })
+            if init_res is None:
+                raise RuntimeError("MCP initialize 返回为空或无法解析")
+            await self._rpc("notifications/initialized", None, notify=True)
+            self._connected = True
+            self._note("mcp", f"已连上 {self._url}")
+            logger.info("[mc_numen_bridge] 已连上 Numen MCP url=%s", self._url)
+
     async def _connect(self):
-        self._session_id = ""
-        self._load_server_config()
-        await self._rpc("initialize", {
-            "protocolVersion": "2025-03-26", "capabilities": {},
-            "clientInfo": {"name": "astrbot-mc-bridge", "version": PLUGIN_VERSION},
-        })
-        await self._rpc("notifications/initialized", None, notify=True)
-        self._connected = True
-        self._note("mcp", f"已连上 {self._url}")
-        logger.info("[mc_numen_bridge] 已连上 Numen MCP url=%s", self._url)
+        await self._ensure_connected(force=True)
 
     async def _call_numen_tool(self, name: str, arguments: dict, *, timeout: float = 90) -> str:
         """调用 Numen 的一个工具，把 text 拼起来；图片落到临时目录回路径。"""
         try:
+            if not self._connected:
+                await self._ensure_connected()
             result = await self._rpc("tools/call", {"name": name, "arguments": arguments},
                                      timeout=timeout)
         except Exception as exc:
@@ -153,61 +232,85 @@ class McpMixin:
             elif kind == "resource":
                 res = item.get("resource") or {}
                 parts.append(str(res.get("text") or res.get("uri") or ""))
-        return "\n".join(p for p in parts if p) or "（无返回内容）"
+        body = "\n".join(p for p in parts if p) or "（无返回内容）"
+        if result.get("isError"):
+            logger.warning("[mc_numen_bridge] Numen 工具 %s 返回错误：%s", name, body[:160])
+            return f"[numen] 工具 {name} 返回错误：{body}"
+        return body
 
-    async def _register_numen_tools(self):
+    def _unregister_numen_tools(self) -> None:
+        """卸载已注册的 numen_* 工具并重置注册标记。"""
+        if self._numen_tools:
+            try:
+                mgr = getattr(getattr(self.context, "provider_manager", None), "llm_tools", None)
+                if mgr is not None and hasattr(mgr, "remove_func"):
+                    for name in list(self._numen_tools):
+                        try:
+                            mgr.remove_func(name)
+                        except Exception:
+                            pass
+            except Exception:
+                pass
+        self._numen_tools = []
+        self._tools_registered = False
+
+    async def _register_numen_tools(self, *, force: bool = False):
         """把 Numen 的 MCP 工具注册成 AstrBot 的 LLM 工具（跳过长轮询和 say）。"""
-        if self._tools_registered:
-            return
-        try:
-            result = await self._rpc("tools/list", {}, timeout=15)
-        except Exception as exc:
-            logger.warning("[mc_numen_bridge] 拉 MCP 工具列表失败 error=%s", type(exc).__name__)
-            return
-        tools = (result or {}).get("tools") or []
-        if not tools:
-            return
-        added: list[FunctionTool] = []
-        for item in tools:
-            raw = str(item.get("name") or "").strip()
-            if not raw or raw in _NUMEN_TOOL_SKIP:
-                continue
-            alias = "numen_" + re.sub(r"[^a-z0-9]+", "_", raw.lower()).strip("_")
-            src = item.get("inputSchema") or {}
-            props = dict(src.get("properties") or {})
-            props.pop("companion", None)
-            schema: dict = {"type": "object", "properties": props}
-            required = [x for x in (src.get("required") or []) if x != "companion"]
-            if required:
-                schema["required"] = required
-            desc = str(item.get("description") or "").strip()
-            desc = f"[Minecraft/Numen] {desc}（companion 已自动指定为同伴，不用传）"
+        async with self._get_mcp_lock():
+            if self._tools_registered and not force:
+                return
+            try:
+                result = await self._rpc("tools/list", {}, timeout=15)
+            except Exception as exc:
+                logger.warning("[mc_numen_bridge] 拉 MCP 工具列表失败 error=%s", type(exc).__name__)
+                return
+            tools = (result or {}).get("tools") or []
+            if not tools:
+                return
+            added: list[FunctionTool] = []
+            for item in tools:
+                raw = str(item.get("name") or "").strip()
+                if not raw or raw in _NUMEN_TOOL_SKIP:
+                    continue
+                alias = "numen_" + re.sub(r"[^a-z0-9]+", "_", raw.lower()).strip("_")
+                src = item.get("inputSchema") or {}
+                props = dict(src.get("properties") or {})
+                props.pop("companion", None)
+                schema: dict = {"type": "object", "properties": props}
+                required = [x for x in (src.get("required") or []) if x != "companion"]
+                if required:
+                    schema["required"] = required
+                desc = str(item.get("description") or "").strip()
+                desc = f"[Minecraft/Numen] {desc}（companion 已自动指定为同伴，不用传）"
 
-            async def handler(event, _raw=raw, **kwargs):
-                arguments = dict(kwargs)
-                companion = self._str("companion_name")
-                if companion:
-                    arguments["companion"] = companion
-                return await self._call_numen_tool(_raw, arguments)
+                async def handler(event, _raw=raw, **kwargs):
+                    arguments = dict(kwargs)
+                    companion = self._str("companion_name")
+                    if companion:
+                        arguments["companion"] = companion
+                    return await self._call_numen_tool(_raw, arguments)
 
-            added.append(FunctionTool(
-                name=alias, description=desc, parameters=schema,
-                handler=handler, execution_timeout=90,
-            ))
-        if not added:
-            return
-        try:
-            self.context.add_llm_tools(*added)
-        except Exception as exc:
-            logger.warning("[mc_numen_bridge] 注册 Numen 工具失败 error=%s", type(exc).__name__)
-            return
-        self._tools_registered = True
-        self._numen_tools = [t.name for t in added]
-        self._note("tools", f"已注册 {len(added)} 个 Numen 工具")
-        logger.info("[mc_numen_bridge] 已注册 %d 个 Numen 工具：%s",
-                    len(added), ", ".join(self._numen_tools))
+                added.append(FunctionTool(
+                    name=alias, description=desc, parameters=schema,
+                    handler=handler, execution_timeout=90,
+                ))
+            if not added:
+                return
+            self._unregister_numen_tools()
+            try:
+                self.context.add_llm_tools(*added)
+            except Exception as exc:
+                logger.warning("[mc_numen_bridge] 注册 Numen 工具失败 error=%s", type(exc).__name__)
+                return
+            self._tools_registered = True
+            self._numen_tools = [t.name for t in added]
+            self._note("tools", f"已注册 {len(added)} 个 Numen 工具")
+            logger.info("[mc_numen_bridge] 已注册 %d 个 Numen 工具：%s",
+                        len(added), ", ".join(self._numen_tools))
 
     async def _tool(self, name: str, arguments: dict, *, timeout: float = 30) -> str:
+        if not self._connected:
+            await self._ensure_connected()
         result = await self._rpc("tools/call", {"name": name, "arguments": arguments},
                                  timeout=timeout)
         if not isinstance(result, dict):
@@ -216,7 +319,10 @@ class McpMixin:
         for item in result.get("content") or []:
             if isinstance(item, dict) and item.get("type") == "text":
                 parts.append(str(item.get("text") or ""))
-        return "\n".join(parts)
+        body = "\n".join(parts)
+        if result.get("isError"):
+            raise McpToolError(f"MCP 工具 {name} 返回错误：{body[:200] or 'unknown error'}")
+        return body
 
     @staticmethod
     def _image_dir() -> Path:
@@ -279,10 +385,10 @@ class McpMixin:
         return mine, others
 
     async def _poll_loop(self):
-        while True:
+        while not getattr(self, "_terminated", False):
             try:
                 if not self._connected:
-                    await self._connect()
+                    await self._ensure_connected()
                     await self._register_numen_tools()
                 companion = self._str("companion_name")
                 if not companion:

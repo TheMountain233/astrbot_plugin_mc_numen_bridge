@@ -23,6 +23,7 @@ DEFAULTS = {
     "chat_listen_enabled": True,
     "chat_listen_host": "127.0.0.1",
     "chat_listen_port": 8766,
+    "chat_listen_token": "",
     "owner_mc_name": "",
     "self_mc_name": "",
     "max_buffer": 40,

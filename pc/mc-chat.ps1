@@ -9,6 +9,7 @@ try {
 } catch {}
 $ErrorActionPreference = "SilentlyContinue"
 $Url = "http://127.0.0.1:8766/mc/chat"   # <-- 改成 AstrBot 所在机器的 IP:端口
+$Token = ""                              # <-- 如插件设置了 chat_listen_token，填在这里（留空则不带鉴权头）
 
 $Log = Join-Path $PSScriptRoot "logs\latest.log"
 if (-not (Test-Path -LiteralPath $Log)) {
@@ -20,6 +21,9 @@ if (-not (Test-Path -LiteralPath $Log)) {
 Write-Host "MC 公屏桥已启动，发送到 $Url"
 Write-Host "日志：$Log"
 
+$Headers = @{}
+if ($Token) { $Headers['X-Bridge-Token'] = $Token }
+
 while ($true) {
   if (-not (Test-Path -LiteralPath $Log)) { Start-Sleep 5; continue }
   Get-Content -LiteralPath $Log -Tail 0 -Wait -Encoding UTF8 | ForEach-Object {
@@ -29,7 +33,7 @@ while ($true) {
         $b = @{ line = $line } | ConvertTo-Json -Compress
         try {
           $bytes = [Text.Encoding]::UTF8.GetBytes($b)
-          Invoke-RestMethod $Url -Method Post -Body $bytes -ContentType 'application/json; charset=utf-8' -TimeoutSec 5 | Out-Null
+          Invoke-RestMethod $Url -Method Post -Headers $Headers -Body $bytes -ContentType 'application/json; charset=utf-8' -TimeoutSec 5 | Out-Null
         } catch {}
       }
     }
