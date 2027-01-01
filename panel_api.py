@@ -37,6 +37,7 @@ class PanelApiMixin:
             session_mode = rt._str("session_mode") or "private"
         else:
             session_mode = "group" if rt._bool("mc_group_enabled") else "private"
+        world_info = rt._current_world_info()
         return {
             "ok": True,
             "version": PLUGIN_VERSION,
@@ -63,6 +64,13 @@ class PanelApiMixin:
             "mc_group_enabled": rt._bool("mc_group_enabled"),
             "mc_group_id": rt._mc_group_id(),
             "wake_interval_seconds": rt._int("wake_interval_seconds"),
+            "world_tag_enabled": rt._bool("world_tag_enabled"),
+            "world_pack": world_info["pack"],
+            "world_name": world_info["world"],
+            "world_detected_pack": world_info["detected_pack"],
+            "world_detected_name": world_info["detected_world"],
+            "world_label": world_info["label"],
+            "world_server_mode": world_info["server_mode"],
             "notes": list(rt._notes)[-30:],
         }
 
@@ -348,6 +356,8 @@ class PanelApiMixin:
                                  status_code=500)
         safe_url = _ps_escape_dquote(url)
         safe_token = _ps_escape_dquote(token)
+        safe_pack = _ps_escape_dquote(rt._str("world_pack_name"))
+        safe_world = _ps_escape_dquote(rt._str("world_name"))
         script = re.sub(
             r'(?m)^\$Url\s*=\s*"[^"]*"',
             lambda _: f'$Url = "{safe_url}"',
@@ -360,6 +370,20 @@ class PanelApiMixin:
             script,
             count=1,
         )
+        if safe_pack:
+            script = re.sub(
+                r'(?m)^\$PackName\s*=\s*"[^"]*"',
+                lambda _: f'$PackName = "{safe_pack}"',
+                script,
+                count=1,
+            )
+        if safe_world:
+            script = re.sub(
+                r'(?m)^\$WorldName\s*=\s*"[^"]*"',
+                lambda _: f'$WorldName = "{safe_world}"',
+                script,
+                count=1,
+            )
         return json_response({
             "ok": True,
             "filename": "mc-chat.ps1",

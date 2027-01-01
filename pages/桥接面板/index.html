@@ -1260,6 +1260,30 @@
           <textarea id="wake_prompt" rows="3" placeholder="留空 = 内置默认：定时唤醒：去做点什么，不要干杵着。若之前已有命令或目标，则继续遵循。"></textarea>
           <div class="hint">定时唤醒往里塞的那条消息正文；只在 wake_interval_seconds &gt; 0 时用到。</div>
         </div>
+
+        <label class="switch-card" for="world_tag_enabled">
+          <div class="switch-info">
+            <div class="switch-title">启用整合包/存档世界标签 <span class="key-code">world_tag_enabled</span></div>
+            <div class="switch-desc">注入消息前附带 <code>[MC·整合包 / 存档]</code> 并在 system prompt 注明当前世界，防多包同名存档记忆串台</div>
+          </div>
+          <span class="mc-switch">
+            <input type="checkbox" id="world_tag_enabled" />
+            <span class="track"></span>
+          </span>
+        </label>
+
+        <div class="two">
+          <div class="field">
+            <div class="field-label-row"><label for="world_pack_name">整合包名/别名（留空自动识别）</label><span class="key-code">world_pack_name</span></div>
+            <input type="text" id="world_pack_name" placeholder="例如：机械动力（留空取目录名）" />
+            <div class="hint" id="worldPackHint">自动识别：—</div>
+          </div>
+          <div class="field">
+            <div class="field-label-row"><label for="world_name">存档/服务器名（留空自动识别）</label><span class="key-code">world_name</span></div>
+            <input type="text" id="world_name" placeholder="例如：二周目（留空读 latest.log）" />
+            <div class="hint" id="worldNameHint">自动识别：—</div>
+          </div>
+        </div>
       </div>
 
       <!-- 分组 4：好友互通 -->
@@ -1513,6 +1537,7 @@ const ICONS = {
 
 const STR_KEYS = [
   "run_mode","say_mode","mc_group_id","mc_scene_prompt","wake_prompt",
+  "world_pack_name","world_name",
   "mcp_server_name","companion_name","mcp_url","owner_qq",
   "bot_self_id","platform_id","owner_mc_name","self_mc_name","chat_listen_host"
 ];
@@ -1573,6 +1598,7 @@ function fillForm(c) {
   $("mc_group_enabled").checked = !!c.mc_group_enabled;
   $("friend_bridge_enabled").checked = !!c.friend_bridge_enabled;
   $("wake_swallow_reply").checked = !!c.wake_swallow_reply;
+  $("world_tag_enabled").checked = c.world_tag_enabled !== false;
   $("friend_bindings").value = c.friend_bindings || "";
   $("mcp_auth_token").value = "";
   $("tokenHint").textContent = c.mcp_auth_token_set
@@ -1715,6 +1741,29 @@ function renderStatus(s) {
   } else {
     chips.push(`<span class="chip">◈ 运行模式：<strong>借壳桥接</strong></span>`);
   }
+  const worldLabel = String(s.world_label || "").trim();
+  if (s.world_tag_enabled !== false) {
+    if (worldLabel) {
+      chips.push(`<span class="chip active-emerald">🌍 当前世界：<strong>${esc(worldLabel)}</strong></span>`);
+    } else {
+      chips.push(`<span class="chip">🌍 当前世界：<strong>等待自动识别</strong></span>`);
+    }
+  } else {
+    chips.push(`<span class="chip">🌍 世界标签：<strong>关</strong></span>`);
+  }
+  if ($("worldPackHint")) {
+    $("worldPackHint").textContent = s.world_detected_pack
+      ? `自动识别：${s.world_detected_pack}`
+      : "自动识别：—（等待 PC 脚本上报）";
+  }
+  if ($("worldNameHint")) {
+    const modeSuffix = s.world_server_mode === "multiplayer"
+      ? "（多人服）"
+      : (s.world_server_mode === "singleplayer" ? "（单人档）" : "");
+    $("worldNameHint").textContent = s.world_detected_name
+      ? `自动识别：${s.world_detected_name}${modeSuffix}`
+      : "自动识别：—（等待 PC 脚本读到进档日志）";
+  }
   if (s.mc_group_enabled) {
     chips.push(`<span class="chip active-purple">◆ MC 群会话：<strong>开</strong>（${esc(s.mc_group_id || "mc")}）</span>`);
   } else {
@@ -1806,6 +1855,7 @@ async function saveConfig() {
   body.mc_group_enabled = $("mc_group_enabled").checked;
   body.friend_bridge_enabled = $("friend_bridge_enabled").checked;
   body.wake_swallow_reply = $("wake_swallow_reply").checked;
+  body.world_tag_enabled = $("world_tag_enabled").checked;
   body.friend_bindings = $("friend_bindings").value;
   const token = $("mcp_auth_token").value.trim();
   if (token) body.mcp_auth_token = token;

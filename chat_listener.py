@@ -72,6 +72,10 @@ class ChatListenerMixin:
         if not isinstance(data, dict):
             return web.json_response({"ok": False, "error": "bad json"}, status=400)
 
+        world_info = self._update_world_from_payload(data)
+        if str(data.get("type") or "").strip().lower() == "world_update":
+            return web.json_response({"ok": True, "world_updated": True, "world": world_info})
+
         parsed = parse_chat_payload(
             data,
             self_mc_name=self._str("self_mc_name"),

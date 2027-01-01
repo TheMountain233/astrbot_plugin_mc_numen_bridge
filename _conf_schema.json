@@ -178,5 +178,23 @@
     "hint": "实验性功能，行为可能随版本调整。开：定时唤醒跑出来的回复不发到公屏/QQ（只是醒着动一动）；关：跟普通说话一样把回复说进游戏。这一轮里要是混进了玩家的真话（被防抖并到一起），不管开关都照常回，不吞。",
     "type": "bool",
     "default": false
+  },
+  "world_tag_enabled": {
+    "description": "启用整合包/存档世界标签",
+    "hint": "开启后在注入的 MC 消息前附带 [MC·整合包 / 存档] 前缀，并在 system prompt 注入【当前 Minecraft 世界】说明，防止不同整合包或同名存档记忆串台。",
+    "type": "bool",
+    "default": true
+  },
+  "world_pack_name": {
+    "description": "整合包名/别名（可选覆盖）",
+    "hint": "留空则自动使用 PC 脚本上报的版本/整合包目录名；填了会优先用你起的友好别名（如「机械动力」）。",
+    "type": "string",
+    "default": ""
+  },
+  "world_name": {
+    "description": "当前存档/服务器名（可选覆盖）",
+    "hint": "留空则自动使用 PC 脚本从 latest.log 识别的单人存档名或多人服务器地址。",
+    "type": "string",
+    "default": ""
   }
 }

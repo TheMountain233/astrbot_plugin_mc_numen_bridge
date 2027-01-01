@@ -146,6 +146,9 @@ MIT © TheMountain233，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.j
 | `wake_prompt` | string | 空 | 定时唤醒注入的消息正文；留空用内置默认「定时唤醒：去做点什么，不要干杵着。若之前已有命令或目标，则继续遵循。」 |
 | `wake_swallow_reply` | bool | `false` | 【实验性功能】定时唤醒那一轮是否吞掉回复：开=不发出去（只是醒着动一动）；关=跟普通说话一样把回复说进游戏。该轮混进玩家真话时不吞 |
 | `mc_scene_prompt` | string | 空 | MC 群窗口每轮请求追加的 system prompt 提示词；留空用内置的【Minecraft 现场】提示 |
+| `world_tag_enabled` | bool | `true` | 是否启用整合包/存档世界标签：开启后在每条注入消息前自动附带 `[MC·整合包 / 存档]`（切档首条带 `【世界切换】` 分界），并在 `system_prompt` 注入【当前 Minecraft 世界】防串台说明 |
+| `world_pack_name` | string | 空 | 可选覆盖整合包名/别名（留空则自动使用 PC 脚本上报的版本/实例目录名） |
+| `world_name` | string | 空 | 可选覆盖当前存档/服务器名（留空则自动使用 PC 脚本从 `latest.log` 识别的单人存档名或多人服务器地址） |
 
 > 提示：`public_flush_seconds > 0` 会周期性触发模型调用，注意花费；这一条只在关掉 `mc_group_enabled` 后的旁观缓冲模式里起作用，群会话模式下公屏每条都直接进群。
 

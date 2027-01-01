@@ -22,32 +22,88 @@ from .core.say_service import (
     parse_say_receipt,
     split_mc_chunks,
 )
+from .core.world_context import WorldContextTracker, build_world_scene_addon
 
 
 class InjectMixin:
 
+    def _get_world_tracker(self) -> WorldContextTracker:
+        tracker = getattr(self, "_world_tracker", None)
+        if tracker is None:
+            tracker = WorldContextTracker()
+            self._world_tracker = tracker
+        return tracker
+
+    def _current_world_info(self) -> dict:
+        return self._get_world_tracker().resolve(
+            manual_pack=self._str("world_pack_name"),
+            manual_world=self._str("world_name"),
+        )
+
+    def _update_world_from_payload(self, data: dict) -> dict:
+        changed, prev_label, new_label = self._get_world_tracker().update_from_payload(data)
+        if changed and new_label:
+            msg = f"世界切换：{prev_label} → {new_label}" if prev_label else f"当前世界：{new_label}"
+            self._note("world", msg)
+            logger.info("[mc_numen_bridge] %s", msg)
+        return self._current_world_info()
+
+    def _decorate_world_text(self, text: str, *, wakeup: bool = False) -> str:
+        if wakeup:
+            return text
+        return self._get_world_tracker().decorate_message(
+            text,
+            manual_pack=self._str("world_pack_name"),
+            manual_world=self._str("world_name"),
+            enabled=self._bool("world_tag_enabled"),
+        )
+
+    def _build_world_scene_addon(self) -> str:
+        if not self._bool("world_tag_enabled"):
+            return ""
+        info = self._current_world_info()
+        return build_world_scene_addon(
+            info["pack"],
+            info["world"],
+            server_mode=info["server_mode"],
+            prefix_enabled=True,
+        )
+
     async def _on_llm_request_impl(self, event, req):
-        """MC 群窗口或原生 minecraft_numen 平台的请求：往 system prompt 里加一段现场提示。"""
+        """MC 群窗口、原生 minecraft_numen 平台或借壳 MC 私聊轮次：追加现场与当前世界提示。"""
         try:
             plat_getter = getattr(event, "get_platform_name", None)
             plat_name = str(plat_getter() or "") if callable(plat_getter) else ""
             is_native_mc = plat_name == PLATFORM_ADAPTER_NAME
-            if not is_native_mc:
-                if not self._bool("mc_group_enabled"):
-                    return
+            is_mc_group = False
+            if not is_native_mc and self._bool("mc_group_enabled"):
                 umo = str(getattr(event, "unified_msg_origin", "") or "")
-                if not umo.endswith(":GroupMessage:" + self._mc_group_id()):
-                    return
-            current = str(getattr(req, "system_prompt", "") or "")
-            hint = ""
-            if is_native_mc:
-                runtime = getattr(self, "_resolve_active_adapter", lambda: None)()
-                if runtime is not None:
-                    hint = runtime._str("mc_scene_prompt")
-            hint = hint or self._str("mc_scene_prompt") or _MC_SCENE_HINT
-            if hint in current:
+                is_mc_group = umo.endswith(":GroupMessage:" + self._mc_group_id())
+            get_extra = getattr(event, "get_extra", None)
+            is_mc_bridge_turn = bool(get_extra("mc_bridge")) if callable(get_extra) else False
+
+            if not (is_native_mc or is_mc_group or is_mc_bridge_turn):
                 return
-            req.system_prompt = (current + "\n\n" + hint) if current else hint
+
+            runtime = self
+            if is_native_mc:
+                active = getattr(self, "_resolve_active_adapter", lambda: None)()
+                if active is not None:
+                    runtime = active
+
+            current = str(getattr(req, "system_prompt", "") or "")
+            blocks: list[str] = []
+            if is_native_mc or is_mc_group:
+                hint = runtime._str("mc_scene_prompt") or self._str("mc_scene_prompt") or _MC_SCENE_HINT
+                if hint and hint not in current:
+                    blocks.append(hint)
+            world_addon = runtime._build_world_scene_addon()
+            if world_addon and world_addon not in current:
+                blocks.append(world_addon)
+            if not blocks:
+                return
+            joined = "\n\n".join(blocks)
+            req.system_prompt = (current + "\n\n" + joined) if current else joined
         except Exception:
             pass
 
@@ -89,14 +145,15 @@ class InjectMixin:
         if not owner_qq or not bot_id:
             logger.warning("[mc_numen_bridge] 未配置 owner_qq / bot_self_id，游戏里的话没接进来")
             return
+        send_text = self._decorate_world_text(text, wakeup=wakeup)
         use_group = self._bool("mc_group_enabled") if group is None else bool(group)
         self._msg_seq = getattr(self, "_msg_seq", 0) + 1
         msg = AstrBotMessage()
         msg.self_id = bot_id
         msg.message_id = f"mc-{int(time.time() * 1000)}-{self._msg_seq}"
         msg.sender = MessageMember(user_id=uid, nickname=str(sender_name or ""))
-        msg.message = [Plain(text)]
-        msg.message_str = text
+        msg.message = [Plain(send_text)]
+        msg.message_str = send_text
         msg.timestamp = int(time.time())
         if use_group:
             gid = self._mc_group_id()
@@ -112,7 +169,7 @@ class InjectMixin:
         event.set_extra("mc_bridge", True)
         if wakeup:
             event.set_extra("mc_bridge_wakeup", True)
-            event.set_extra("mc_bridge_wake_text", " ".join(text.split()))
+            event.set_extra("mc_bridge_wake_text", " ".join(send_text.split()))
         if use_group:
             # 群聊有概率/冷却门槛；游戏里来的话当成被点名（@），每次必醒。
             # 只点亮 is_wake 会被群聊身份校验挡掉、没人接话（0.5.3 实测），先保持必醒。
@@ -124,7 +181,7 @@ class InjectMixin:
         self._note(kind, summary)
         logger.info("[mc_numen_bridge] %s message_id=%s who=%s len=%d way=%s",
                     "定时唤醒进来了" if wakeup else "游戏里的话进来了",
-                    msg.message_id, uid, len(text), "group" if use_group else "private")
+                    msg.message_id, uid, len(send_text), "group" if use_group else "private")
 
     async def _wake_loop(self):
         while not self._terminated:

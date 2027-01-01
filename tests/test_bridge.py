@@ -945,6 +945,7 @@ class TestAdditionalFixesAndSelfService(unittest.IsolatedAsyncioTestCase):
             "core/say_service.py",
             "core/dedup.py",
             "core/chat_parser.py",
+            "core/world_context.py",
             "adapter/__init__.py",
             "adapter/mc_event.py",
             "adapter/mc_adapter.py",
@@ -1194,6 +1195,131 @@ class TestPlatformAdapterAndDualMode(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(resp.data["ok"])
 
         await bridge.terminate()
+
+
+class TestWorldContextTagging(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.adapter_mod = importlib.import_module(f"{PKG_NAME}.adapter.mc_adapter")
+        self.world_mod = importlib.import_module(f"{PKG_NAME}.core.world_context")
+        self.adapter_mod._ACTIVE_ADAPTERS.clear()
+        self.adapter_mod._ACTIVATION_LISTENERS.clear()
+
+    def tearDown(self):
+        self.adapter_mod._ACTIVE_ADAPTERS.clear()
+        self.adapter_mod._ACTIVATION_LISTENERS.clear()
+
+    def test_pack_and_world_label_disambiguation(self):
+        fmt = self.world_mod.format_world_label
+        # Different modpacks sharing the exact same save name "新的世界"
+        self.assertEqual(fmt("机械动力", "新的世界"), "机械动力 / 新的世界")
+        self.assertEqual(fmt("原版1.20.1", "新的世界"), "原版1.20.1 / 新的世界")
+        # Identical pack and world deduplicated cleanly
+        self.assertEqual(fmt("Create", "create"), "Create")
+        # Strips brackets/control chars safely
+        self.assertEqual(fmt("[机械动力]", "新的\n世界"), "机械动力 / 新的 世界")
+        self.assertEqual(fmt("", ""), "")
+
+    async def test_world_update_prefix_switch_boundary_and_dedup(self):
+        bridge, ctx = _make_bridge(mc_group_enabled=False, world_tag_enabled=True)
+
+        # 1. PC script sends world_update for pack A + save "新的世界"
+        resp = await bridge._handle_chat(_FakeRequest({
+            "type": "world_update",
+            "pack": "机械动力",
+            "world": "新的世界",
+            "server_mode": "singleplayer",
+        }))
+        self.assertEqual(resp.status, 200)
+        self.assertTrue(resp.data["world_updated"])
+        self.assertEqual(resp.data["world"]["label"], "机械动力 / 新的世界")
+        self.assertEqual(bridge._status_payload()["world_label"], "机械动力 / 新的世界")
+
+        # 2. Owner chat receives [MC·机械动力 / 新的世界] prefix
+        await bridge._handle_chat(_FakeRequest({
+            "line": "<OwnerMC> 帮我拿铁锭",
+            "pack": "机械动力",
+            "world": "新的世界",
+        }))
+        self.assertEqual(len(ctx.platform.events), 1)
+        ev1 = ctx.platform.events[0]
+        self.assertEqual(ev1.message_obj.message_str, "[MC·机械动力 / 新的世界] 帮我拿铁锭")
+
+        # 3. Same sentence arrives via Numen <query> without prefix -> still deduped!
+        bridge._inject("帮我拿铁锭", sender_name="OwnerMC")
+        self.assertEqual(len(ctx.platform.events), 1)
+
+        # 4. Piggyback private MC turn injects 【当前 Minecraft 世界】 into system_prompt
+        req = types.SimpleNamespace(system_prompt="base")
+        await bridge._on_llm_request_impl(ev1, req)
+        self.assertIn("【当前 Minecraft 世界】", req.system_prompt)
+        self.assertIn("整合包/版本：机械动力", req.system_prompt)
+        self.assertIn("存档/服务器：新的世界（单人存档）", req.system_prompt)
+
+        # Non-MC QQ turn is completely untouched
+        qq_ev = _FakeEvent(types.SimpleNamespace(message_id="qq-1"))
+        qq_req = types.SimpleNamespace(system_prompt="base")
+        await bridge._on_llm_request_impl(qq_ev, qq_req)
+        self.assertEqual(qq_req.system_prompt, "base")
+
+        # 5. Switch to another modpack with the SAME save name "新的世界" -> switch banner on first message only
+        await bridge._handle_chat(_FakeRequest({
+            "line": "<OwnerMC> 进新包了",
+            "pack": "群峦传说",
+            "world": "新的世界",
+            "server_mode": "singleplayer",
+        }))
+        self.assertEqual(len(ctx.platform.events), 2)
+        ev2 = ctx.platform.events[1]
+        self.assertIn("【世界切换：机械动力 / 新的世界 → 群峦传说 / 新的世界】", ev2.message_obj.message_str)
+        self.assertIn("[MC·群峦传说 / 新的世界] 进新包了", ev2.message_obj.message_str)
+
+        # Next message in same world omits switch banner, keeps compact [MC·...] prefix
+        await bridge._handle_chat(_FakeRequest({
+            "line": "<OwnerMC> 找点燧石",
+            "pack": "群峦传说",
+            "world": "新的世界",
+        }))
+        ev3 = ctx.platform.events[2]
+        self.assertEqual(ev3.message_obj.message_str, "[MC·群峦传说 / 新的世界] 找点燧石")
+
+    async def test_native_adapter_world_tag_and_script_prefill(self):
+        q: asyncio.Queue = asyncio.Queue()
+        adapter = self.adapter_mod.MinecraftNumenAdapter({
+            "id": "mc_native",
+            "type": "minecraft_numen",
+            "enable": True,
+            "companion_name": "Hikari",
+            "owner_mc_name": "OwnerMC",
+            "self_mc_name": "BotMC",
+            "session_mode": "private",
+            "world_tag_enabled": True,
+            "world_pack_name": "星辰机械动力",
+            "world_name": "",
+            "chat_listen_token": "",
+        }, {}, q)
+        # Manual pack alias overrides detected pack, while world auto-detects from payload
+        await adapter._handle_chat(_FakeRequest({
+            "line": "<OwnerMC> 看看水车",
+            "pack": "1.20.1-Forge_47.4.16",
+            "world": "新的世界",
+            "server_mode": "singleplayer",
+        }))
+        ev = q.get_nowait()
+        self.assertEqual(ev.message_obj.message_str, "[MC·星辰机械动力 / 新的世界] 看看水车")
+
+        # Disable world_tag_enabled -> no prefix
+        adapter.config["world_tag_enabled"] = False
+        await adapter._handle_chat(_FakeRequest({"line": "<OwnerMC> 关掉标签"}))
+        ev_plain = q.get_nowait()
+        self.assertEqual(ev_plain.message_obj.message_str, "关掉标签")
+
+        # Script download pre-fills $PackName and $WorldName when configured
+        bridge, _ = _make_bridge(world_pack_name="星辰机械动力", world_name="二周目")
+        panel_mod.request.json = AsyncMock(return_value={"host": "127.0.0.1"})
+        resp = await bridge.api_script_download()
+        self.assertTrue(resp.data["ok"])
+        self.assertIn('$PackName = "星辰机械动力"', resp.data["content"])
+        self.assertIn('$WorldName = "二周目"', resp.data["content"])
 
 
 if __name__ == "__main__":

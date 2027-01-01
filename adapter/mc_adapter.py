@@ -181,6 +181,21 @@ _ADAPTER_CONFIG_METADATA = {
         "description": "Minecraft 现场提示词（留空用内置默认）",
         "type": "text",
     },
+    "world_tag_enabled": {
+        "description": "启用整合包/存档世界标签",
+        "hint": "开启后在注入消息前附带 [MC·整合包 / 存档] 并在 system prompt 注明当前世界，帮助记忆区分不同整合包与同名存档。",
+        "type": "bool",
+    },
+    "world_pack_name": {
+        "description": "整合包名/别名（可选覆盖）",
+        "hint": "留空则自动使用 PC 脚本上报的版本/整合包目录名。",
+        "type": "string",
+    },
+    "world_name": {
+        "description": "当前存档/服务器名（可选覆盖）",
+        "hint": "留空则自动使用 PC 脚本从 latest.log 识别的存档或服务器名。",
+        "type": "string",
+    },
 }
 
 
@@ -330,12 +345,13 @@ class MinecraftNumenAdapter(McpMixin, ChatListenerMixin, InjectMixin, Platform):
             logger.info("[mc_numen_bridge:adapter] 重复注入已拦下 who=%s len=%d", uid, len(raw_for_dedup))
             return
 
+        send_text = self._decorate_world_text(text, wakeup=wakeup)
         msg = AstrBotMessage()
         msg.self_id = self._bot_native_id()
         msg.message_id = self._dedup.next_message_id()
         msg.sender = MessageMember(user_id=uid, nickname=str(sender_name or uid))
-        msg.message = [Plain(text)]
-        msg.message_str = text
+        msg.message = [Plain(send_text)]
+        msg.message_str = send_text
         msg.timestamp = int(time.time())
         if use_group:
             gid = self._mc_group_id()
@@ -359,7 +375,7 @@ class MinecraftNumenAdapter(McpMixin, ChatListenerMixin, InjectMixin, Platform):
             }
 
         event = MinecraftNumenEvent(
-            message_str=text,
+            message_str=send_text,
             message_obj=msg,
             platform_meta=self.meta(),
             session_id=msg.session_id,
@@ -370,7 +386,7 @@ class MinecraftNumenAdapter(McpMixin, ChatListenerMixin, InjectMixin, Platform):
         event.set_extra("mc_bridge_native_adapter", True)
         if wakeup:
             event.set_extra("mc_bridge_wakeup", True)
-            event.set_extra("mc_bridge_wake_text", " ".join(text.split()))
+            event.set_extra("mc_bridge_wake_text", " ".join(send_text.split()))
         if use_group:
             event.is_wake = True
             event.is_at_or_wake_command = True
@@ -383,7 +399,7 @@ class MinecraftNumenAdapter(McpMixin, ChatListenerMixin, InjectMixin, Platform):
             "定时唤醒进来了" if wakeup else "游戏里的话进来了",
             msg.message_id,
             uid,
-            len(text),
+            len(send_text),
             "group" if use_group else "private",
         )
 
@@ -397,6 +413,10 @@ class MinecraftNumenAdapter(McpMixin, ChatListenerMixin, InjectMixin, Platform):
             return web.json_response({"ok": False, "error": "bad json"}, status=400)
         if not isinstance(data, dict):
             return web.json_response({"ok": False, "error": "bad json"}, status=400)
+
+        world_info = self._update_world_from_payload(data)
+        if str(data.get("type") or "").strip().lower() == "world_update":
+            return web.json_response({"ok": True, "world_updated": True, "world": world_info})
 
         parsed = parse_chat_payload(
             data,

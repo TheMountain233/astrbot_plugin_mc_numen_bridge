@@ -42,6 +42,10 @@ DEFAULTS = {
     "wake_prompt": "",
     "wake_swallow_reply": False,
     "mc_scene_prompt": "",
+    # 整合包 / 存档世界标识：自动或手动区分不同整合包与存档，防记忆串台
+    "world_tag_enabled": True,
+    "world_pack_name": "",
+    "world_name": "",
 }
 
 ADAPTER_DEFAULTS = {
@@ -69,6 +73,9 @@ ADAPTER_DEFAULTS = {
     "wake_prompt": "",
     "wake_swallow_reply": False,
     "mc_scene_prompt": "",
+    "world_tag_enabled": True,
+    "world_pack_name": "",
+    "world_name": "",
 }
 
 _MC_SCENE_HINT = (
@@ -114,10 +121,12 @@ _STR_FIELDS = {
     "mc_group_id": 32,
     "wake_prompt": 2000,
     "mc_scene_prompt": 2000,
+    "world_pack_name": 48,
+    "world_name": 48,
 }
 
 _BOOL_FIELDS = ("chat_listen_enabled", "friend_bridge_enabled", "mc_group_enabled",
-                "wake_swallow_reply")
+                "wake_swallow_reply", "world_tag_enabled")
 
 _BARE_NAME_RE = re.compile(r"^([^:：\s]{1,32})[:：]\s*(.+)$")
 
