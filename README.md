@@ -115,44 +115,43 @@ MIT © TheMountain233，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.j
 
 ## 配置项
 
-全部插件配置项位于 `_conf_schema.json`（也可在 WebUI「桥接面板」直接修改）。各配置项在不同模式下的生效规则如下：
+全部插件配置项位于 `_conf_schema.json`（也可在 WebUI「桥接面板」直接修改）。各配置项在双模式下的同步规则非常直观：
 
-- **双模式通用**：借壳桥接模式与独立平台模式都在插件配置里直接生效。
-- **借壳生效（独立去「消息平台」配）**：在插件配置里**仅对借壳模式生效**；启用 `minecraft_numen` 独立平台后，请到 AstrBot **「消息平台 → `minecraft_numen`」** 中配置同名参数。
-- **仅借壳（独立免填）**：仅借壳 QQ/OneBot 时需要；独立平台模式无需填写。
+- **双模式自动同步（25 项）**：在 WebUI「桥接面板」保存，或到 AstrBot「消息平台 → `minecraft_numen`」修改，**两边会自动双向同步并热重载生效**（`mc_group_enabled` 自动映射为独立平台的 `session_mode = group / private`）。切 `run_mode = adapter` 时如尚未添加 `minecraft_numen` 消息平台，还会自动按当前配置一键新建并启用。
+- **仅借壳 · 独立免填（5 项）**：仅借壳 QQ/OneBot 时需要（`owner_qq`、`bot_self_id`、`platform_id`、`friend_bridge_enabled`、`friend_bindings`）；独立平台模式无需填写。
 
 | 键 | 类型 | 默认 | 适用模式 | 说明 |
 |---|---|---|---|---|
-| `run_mode` | string | `auto` | **双模式通用** | 运行模式：`auto`（检测到已启用 `minecraft_numen` 独立平台适配器时自动让出，否则跑借壳桥接）、`bridge`（强制借壳桥接）、`adapter`（仅独立平台适配器，停用借壳轮询与 8766 监听） |
-| `mcp_server_name` | string | `numen` | 借壳生效（独立去「消息平台」配） | `mcp_server.json` 里 Numen 条目的名字 |
-| `mcp_url` | string | 空 | 借壳生效（独立去「消息平台」配） | 可选，直接覆盖 MCP 地址 |
-| `mcp_auth_token` | string | 空 | 借壳生效（独立去「消息平台」配） | 可选，直接覆盖令牌（敏感信息） |
-| `companion_name` | string | 空（必填） | 借壳生效（独立去「消息平台」配） | 要驱动的 Numen 同伴名或 id |
-| `owner_qq` | string | 空 | **仅借壳（独立免填）** | 主人的 QQ 号；借壳模式下游戏里的话以这个账号的私聊身份注入 |
-| `bot_self_id` | string | 空 | **仅借壳（独立免填）** | 机器人的 QQ 号（OneBot self_id） |
-| `platform_id` | string | 空（必填） | **仅借壳（独立免填）** | 借壳目标 QQ 平台适配器 id（如 `default`） |
-| `poll_wait_seconds` | int | `20` | 借壳生效（独立去「消息平台」配） | 每轮 `get_events` 最多等多久；有动静立刻返回 |
-| `backoff_seconds` | int | `5` | 借壳生效（独立去「消息平台」配） | 轮询断了之后的重连间隔 |
-| `chat_listen_enabled` | bool | `true` | 借壳生效（独立去「消息平台」配） | 是否开公屏监听端口 |
-| `chat_listen_host` | string | `127.0.0.1` | 借壳生效（独立去「消息平台」配） | 监听地址；默认只听本机。PC 在另一台机器上时改成 `0.0.0.0` 或本机局域网 IP（强烈建议配合 `chat_listen_token` 使用） |
-| `chat_listen_port` | int | `8766` | 借壳生效（独立去「消息平台」配） | 监听端口 |
-| `chat_listen_token` | string | 空 | 借壳生效（独立去「消息平台」配） | 可选公屏监听鉴权令牌；留空不校验（适合本机 127.0.0.1），填写后 `/mc/chat` 需带 `X-Bridge-Token` 或 `Authorization: Bearer` 请求头 |
-| `mc_group_enabled` | bool | `false` | **仅借壳（独立改配 `session_mode`）** | 【实验性功能】借壳模式是否启用 MC 假群会话：开=进假群窗口；关=退回假私聊。**独立平台此开关无效**，请去「消息平台 → `minecraft_numen`」改 `session_mode`（`private`/`group`） |
-| `mc_group_id` | string | `mc` | 借壳生效（独立去「消息平台」配） | MC 群会话的本地群标识（会话形如 `<平台>:GroupMessage:<这个值>`），别填真实 QQ 群号（独立平台默认 `mc_world`） |
-| `friend_bridge_enabled` | bool | `false` | **仅借壳（独立免填）** | 打开后启用 QQ 好友私聊接入：对照表里的 QQ 发来私聊会以本人身份进对话，只在 QQ 里回，不自动转公屏 |
-| `friend_bindings` | string | 空 | **仅借壳（独立免填）** | 好友对照表，一行一条 `QQ号 = MC 名`，最多 20 条。对照表按个人填，仓库里默认留空 |
-| `say_mode` | string | `command` | 借壳生效（独立去「消息平台」配） | 回复怎么说进游戏：`command` 用 `/say` 发真公屏（所有人可见，需要 OP；Numen command 权限为 ask 时会先问主人），失败自动回退 `tool`（Numen say，仅主人可见） |
-| `owner_mc_name` | string | 空（必填） | 借壳生效（独立去「消息平台」配） | **必填**。主人在 MC 里的名字；MCP `<query>` 和私聊模式只认这个名字说的话，留空则不识别主人（开启群会话后，公屏发言仍会以玩家名/系统身份进入群窗口） |
-| `self_mc_name` | string | 空 | 借壳生效（独立去「消息平台」配） | 我在 MC 里的名字；自己说的话会被丢掉 |
-| `max_buffer` | int | `40` | 借壳生效（独立去「消息平台」配） | 公屏旁观缓冲最多存多少行（仅私聊模式生效） |
-| `public_flush_seconds` | int | `30` | 借壳生效（独立去「消息平台」配） | 大于 0 时每隔这么久把旁观内容单独投递一次；`0` 关闭，只在主人说话时附带（仅私聊模式生效） |
-| `wake_interval_seconds` | int | `0` | 借壳生效（独立去「消息平台」配） | 【实验性功能】定时唤醒间隔（秒）；`0` 关闭。大于 0 时每隔这么久注入一条唤醒消息 |
-| `wake_prompt` | string | 空 | 借壳生效（独立去「消息平台」配） | 定时唤醒注入的消息正文；留空用内置默认「定时唤醒：去做点什么，不要干杵着。若之前已有命令或目标，则继续遵循；若本轮调用工具做了具体行动，回复里用一两句话简短交代做了什么与结果。」 |
-| `wake_swallow_reply` | bool | `false` | 借壳生效（独立去「消息平台」配） | 【实验性功能】定时唤醒那一轮是否吞掉回复：开=不发出去（只是醒着动一动）；关=跟普通说话一样把回复说进游戏。该轮混进玩家真话时不吞 |
-| `mc_scene_prompt` | string | 空 | **双模式通用（独立可覆盖）** | MC 群窗口与独立平台追加的 system prompt 提示词；独立平台若自身留空会回退用这里，都留空则用内置的【Minecraft 现场】提示 |
-| `world_tag_enabled` | bool | `true` | 借壳生效（独立去「消息平台」配） | 是否启用整合包/存档世界标签：开启后在每条注入消息前自动附带 `[MC·整合包 / 存档]`（切档首条带 `【世界切换】` 分界），并在 `system_prompt` 注入【当前 Minecraft 世界】防串台说明 |
-| `world_pack_name` | string | 空 | 借壳生效（独立去「消息平台」配） | 可选覆盖整合包名/别名（留空则自动使用 PC 脚本上报的版本/实例目录名） |
-| `world_name` | string | 空 | 借壳生效（独立去「消息平台」配） | 可选覆盖当前存档/服务器名（留空则自动使用 PC 脚本从 `latest.log` 识别的单人存档名或多人服务器地址） |
+| `run_mode` | string | `auto` | **双模式控制** | 运行模式：`auto`（检测到已启用 `minecraft_numen` 时自动让出，否则跑借壳桥接）、`bridge`（强制借壳桥接）、`adapter`（切为独立平台，未建时自动按当前配置新增并启用 `minecraft_numen`） |
+| `mcp_server_name` | string | `numen` | **双模式自动同步** | `mcp_server.json` 里 Numen 条目的名字 |
+| `mcp_url` | string | 空 | **双模式自动同步** | 可选，直接覆盖 MCP 地址 |
+| `mcp_auth_token` | string | 空 | **双模式自动同步** | 可选，直接覆盖令牌（敏感信息） |
+| `companion_name` | string | 空（必填） | **双模式自动同步** | 要驱动的 Numen 同伴名或 id |
+| `owner_qq` | string | 空 | 仅借壳（独立免填） | 主人的 QQ 号；借壳模式下游戏里的话以这个账号的私聊身份注入 |
+| `bot_self_id` | string | 空 | 仅借壳（独立免填） | 机器人的 QQ 号（OneBot self_id） |
+| `platform_id` | string | 空（必填） | 仅借壳（独立免填） | 借壳目标 QQ 平台适配器 id（如 `default`） |
+| `poll_wait_seconds` | int | `20` | **双模式自动同步** | 每轮 `get_events` 最多等多久；有动静立刻返回 |
+| `backoff_seconds` | int | `5` | **双模式自动同步** | 轮询断了之后的重连间隔 |
+| `chat_listen_enabled` | bool | `true` | **双模式自动同步** | 是否开公屏监听端口 |
+| `chat_listen_host` | string | `127.0.0.1` | **双模式自动同步** | 监听地址；默认只听本机。PC 在另一台机器上时改成 `0.0.0.0` 或本机局域网 IP（强烈建议配合 `chat_listen_token` 使用） |
+| `chat_listen_port` | int | `8766` | **双模式自动同步** | 监听端口 |
+| `chat_listen_token` | string | 空 | **双模式自动同步** | 可选公屏监听鉴权令牌；留空不校验（适合本机 127.0.0.1），填写后 `/mc/chat` 需带 `X-Bridge-Token` 或 `Authorization: Bearer` 请求头 |
+| `mc_group_enabled` | bool | `false` | **双模式自动同步** | 【实验性功能】借壳控制 MC 假群开关，独立平台自动双向映射 `session_mode`（开=`group`，关=`private`）。**注意**：选群会话时记忆与 QQ 私聊隔离，想与 QQ 互通请保持关闭（`private`） |
+| `mc_group_id` | string | `mc` | **双模式自动同步** | MC 群会话的本地群标识（会话形如 `<平台>:GroupMessage:<这个值>`），别填真实 QQ 群号（独立平台默认 `mc_world`） |
+| `friend_bridge_enabled` | bool | `false` | 仅借壳（独立免填） | 打开后启用 QQ 好友私聊接入：对照表里的 QQ 发来私聊会以本人身份进对话，只在 QQ 里回，不自动转公屏 |
+| `friend_bindings` | string | 空 | 仅借壳（独立免填） | 好友对照表，一行一条 `QQ号 = MC 名`，最多 20 条。对照表按个人填，仓库里默认留空 |
+| `say_mode` | string | `command` | **双模式自动同步** | 回复怎么说进游戏：`command` 用 `/say` 发真公屏（所有人可见，需要 OP；Numen command 权限为 ask 时会先问主人），失败自动回退 `tool`（Numen say，仅主人可见） |
+| `owner_mc_name` | string | 空（必填） | **双模式自动同步** | **必填**。主人在 MC 里的名字；MCP `<query>` 和私聊模式只认这个名字说的话，留空则不识别主人（开启群会话后，公屏发言仍会以玩家名/系统身份进入群窗口） |
+| `self_mc_name` | string | 空 | **双模式自动同步** | 我在 MC 里的名字；自己说的话会被丢掉 |
+| `max_buffer` | int | `40` | **双模式自动同步** | 公屏旁观缓冲最多存多少行（仅私聊模式生效） |
+| `public_flush_seconds` | int | `30` | **双模式自动同步** | 大于 0 时每隔这么久把旁观内容单独投递一次；`0` 关闭，只在主人说话时附带（仅私聊模式生效） |
+| `wake_interval_seconds` | int | `0` | **双模式自动同步** | 【实验性功能】定时唤醒间隔（秒）；`0` 关闭。大于 0 时每隔这么久注入一条唤醒消息 |
+| `wake_prompt` | string | 空 | **双模式自动同步** | 定时唤醒注入的消息正文；留空用内置默认「定时唤醒：去做点什么，不要干杵着。若之前已有命令或目标，则继续遵循；若本轮调用工具做了具体行动，回复里用一两句话简短交代做了什么与结果。」 |
+| `wake_swallow_reply` | bool | `false` | **双模式自动同步** | 【实验性功能】定时唤醒那一轮是否吞掉回复：开=不发出去（只是醒着动一动）；关=跟普通说话一样把回复说进游戏。该轮混进玩家真话时不吞 |
+| `mc_scene_prompt` | string | 空 | **双模式自动同步** | MC 群窗口与独立平台追加的 system prompt 提示词；留空用内置的【Minecraft 现场】提示 |
+| `world_tag_enabled` | bool | `true` | **双模式自动同步** | 是否启用整合包/存档世界标签：开启后在每条注入消息前自动附带 `[MC·整合包 / 存档]`（切档首条带 `【世界切换】` 分界），并在 `system_prompt` 注入【当前 Minecraft 世界】防串台说明 |
+| `world_pack_name` | string | 空 | **双模式自动同步** | 可选覆盖整合包名/别名（留空则自动使用 PC 脚本上报的版本/实例目录名） |
+| `world_name` | string | 空 | **双模式自动同步** | 可选覆盖当前存档/服务器名（留空则自动使用 PC 脚本从 `latest.log` 识别的单人存档名或多人服务器地址） |
 
 > 提示：`public_flush_seconds > 0` 会周期性触发模型调用，注意花费；这一条只在私聊旁观缓冲模式里起作用（借壳关 `mc_group_enabled` 或独立平台 `session_mode=private`），群会话模式下公屏每条都直接进群。
 
@@ -190,8 +189,10 @@ MIT © TheMountain233，见 [LICENSE](LICENSE)。`mcp_server.json`、`*_config.j
 
 如果你不想借壳 QQ，或者没有配置 QQ 平台，可以启用本插件自带的 **`minecraft_numen`** 原生平台适配器：
 
-1. 在 AstrBot WebUI **消息平台 → 新增适配器** 中选择 **Minecraft (Numen)**（类型 `minecraft_numen`），填写 `companion_name`、`owner_mc_name`、`self_mc_name` 与 MCP / 公屏监听配置，并将 `session_mode` 设为 `private`（私聊模式）或 `group`（公屏群聊模式）。
-2. 保存并启用该平台实例。插件默认的 `run_mode=auto` 会自动停止借壳模式的轮询和 8766 端口监听，避免抢占冲突；**桥接面板**会自动切换为监控这个独立平台实例。
+1. **自动迁移（推荐）或手动新增**：
+   - **一键自动新增**：如果已经配好了借壳桥接的 MCP、同伴名、公屏监听或世界标签，只需把插件配置里的 `run_mode` 切为 `adapter` 并保存（或在 WebUI「桥接面板」点 **「从借壳配置创建 / 同步独立平台」**），插件会自动暂停借壳轮询与 8766 端口，并**按现有借壳配置自动新增并启用**消息平台 `minecraft_numen`（`mc_group_enabled` 自动映射为 `session_mode=group/private`，已有独立平台时默认不覆盖你手调的参数）。
+   - **手动新增**：也可以直接到 AstrBot WebUI **消息平台 → 新增适配器** 中选择 **Minecraft (Numen)**（类型 `minecraft_numen`），自行填写 `companion_name`、`owner_mc_name`、`self_mc_name` 与 MCP / 公屏监听配置，并选择 `session_mode`（`private` 或 `group`）。
+2. 保存并启用该平台实例。插件默认的 `run_mode=auto`（或 `adapter`）会自动停止借壳模式的轮询和 8766 端口监听，避免抢占冲突；**桥接面板**会自动切换为监控这个独立平台实例。
 3. **跨平台共享人格与记忆（配合「我会永远陪着你」+「我会牢牢记住你」）**：
    - 在 AstrBot 为 `minecraft_numen` 平台实例绑定与 QQ 相同的**人格 / 角色（Persona / Role）**；
    - 在「我会永远陪着你」（`astrbot_plugin_private_companion`）中将 `minecraft_numen` 设为 `private` 会话并启用**跨平台私聊账号关联**（Account Link），将你的 QQ 主账号与 MC 账号（即 `owner_mc_name` 对应的无冒号 ID）归入同一关联组（`scopes` 包含 `context`、`settings`、`identity`、`proactive`、`memory`）；

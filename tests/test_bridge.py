@@ -1368,6 +1368,115 @@ class TestWorldContextTagging(unittest.IsolatedAsyncioTestCase):
         addon = adapter._build_world_scene_addon()
         self.assertIn("简短交代具体做了什么与结果", addon)
 
+    async def test_auto_provision_on_adapter_mode_and_two_way_config_sync(self):
+        class _SaveableConfig(dict):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                self.save_calls = 0
+
+            def save_config(self):
+                self.save_calls += 1
+
+        bridge, ctx = _make_bridge(
+            run_mode="bridge",
+            companion_name="Hikari",
+            owner_mc_name="OwnerMC",
+            self_mc_name="BotMC",
+            chat_listen_port=8766,
+            chat_listen_token="tok-1",
+            mc_group_enabled=False,
+            world_pack_name="机械动力",
+            world_name="二周目",
+            chat_listen_enabled=False,
+            wake_interval_seconds=0,
+        )
+        bridge.config = _SaveableConfig(bridge.config)
+
+        # Attach fake PlatformManager matching AstrBot v4 contract
+        astrbot_cfg = _SaveableConfig({"platform": [{"id": "default", "type": "aiocqhttp", "enable": True}]})
+        reloaded_entries: list[dict] = []
+
+        class _FakePM:
+            def __init__(self):
+                self.astrbot_config = astrbot_cfg
+                self.platforms_config = astrbot_cfg["platform"]
+
+            async def reload(self, entry: dict):
+                reloaded_entries.append(dict(entry))
+
+        ctx.platform_manager = _FakePM()
+        bridge._load_server_config_async = AsyncMock()
+        bridge._poll_loop = AsyncMock()
+        await bridge.initialize()
+
+        # 1. Switch run_mode -> "adapter" via panel save -> auto-creates & enables minecraft_numen
+        panel_mod.request.json = AsyncMock(return_value={"run_mode": "adapter"})
+        resp = await bridge.api_config_save()
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.data["ok"])
+        self.assertFalse(bridge._bridge_active)
+        mc_entries = [p for p in astrbot_cfg["platform"] if p.get("type") == "minecraft_numen"]
+        self.assertEqual(len(mc_entries), 1)
+        created = mc_entries[0]
+        self.assertEqual(created["id"], "minecraft_numen")
+        self.assertTrue(created["enable"])
+        self.assertEqual(created["companion_name"], "Hikari")
+        self.assertEqual(created["owner_mc_name"], "OwnerMC")
+        self.assertEqual(created["chat_listen_token"], "tok-1")
+        self.assertEqual(created["session_mode"], "private")
+        self.assertEqual(created["world_pack_name"], "机械动力")
+        self.assertNotIn("owner_qq", created)
+        self.assertEqual(astrbot_cfg.save_calls, 1)
+        self.assertEqual(len(reloaded_entries), 1)
+
+        # 2. Edit shared fields in WebUI -> auto-syncs to minecraft_numen & reloads it
+        panel_mod.request.json = AsyncMock(return_value={
+            "companion_name": "Luna",
+            "mc_group_enabled": True,
+            "world_pack_name": "群峦传说",
+            "chat_listen_port": 8799,
+        })
+        resp2 = await bridge.api_config_save()
+        self.assertTrue(resp2.data["ok"])
+        self.assertEqual(created["companion_name"], "Luna")
+        self.assertEqual(created["session_mode"], "group")
+        self.assertEqual(created["world_pack_name"], "群峦传说")
+        self.assertEqual(created["chat_listen_port"], 8799)
+        self.assertEqual(astrbot_cfg.save_calls, 2)
+        self.assertEqual(len(reloaded_entries), 2)
+        self.assertTrue(any("已自动同步到独立平台" in n for n in resp2.data["notes"]))
+
+        # 3. Reverse sync: adapter edited directly in "消息平台" activates -> syncs back to McBridge.config
+        q: asyncio.Queue = asyncio.Queue()
+        edited_adapter_cfg = dict(created)
+        edited_adapter_cfg["companion_name"] = "Nova"
+        edited_adapter_cfg["session_mode"] = "private"
+        edited_adapter_cfg["world_name"] = "新档"
+        adapter = self.adapter_mod.MinecraftNumenAdapter(edited_adapter_cfg, {}, q)
+        saves_before = bridge.config.save_calls
+        reloads_before = len(reloaded_entries)
+        await bridge._on_adapter_activated(adapter)
+        self.assertEqual(bridge._str("companion_name"), "Nova")
+        self.assertFalse(bridge._bool("mc_group_enabled"))
+        self.assertEqual(bridge._str("world_name"), "新档")
+        self.assertEqual(bridge.config.save_calls, saves_before + 1)
+        # Reverse sync must NOT trigger another platform reload (no loop)
+        self.assertEqual(len(reloaded_entries), reloads_before)
+
+        # Calling _on_adapter_activated again with same config is a no-op
+        await bridge._on_adapter_activated(adapter)
+        self.assertEqual(bridge.config.save_calls, saves_before + 1)
+
+        # 4. One-click api_provision_adapter overwrite sync works cleanly
+        panel_mod.request.json = AsyncMock(return_value={"overwrite": True})
+        resp3 = await bridge.api_provision_adapter()
+        self.assertTrue(resp3.data["ok"])
+        self.assertEqual(resp3.data["action"], "synced")
+        self.assertEqual(created["companion_name"], "Nova")
+        self.assertEqual(created["session_mode"], "private")
+
+        await bridge.terminate()
+
 
 if __name__ == "__main__":
     unittest.main()

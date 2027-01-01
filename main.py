@@ -24,7 +24,7 @@ from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.star import Context, Star, register
 
 from .constants import PLUGIN_NAME, PLUGIN_VERSION, PLATFORM_ADAPTER_NAME, DEFAULTS
-from .core.utils import parse_bindings
+from .core.utils import parse_bindings, sanitize_native_user_id
 from .adapter import (
     get_active_adapters,
     get_primary_adapter,
@@ -183,6 +183,7 @@ class McBridge(McpMixin, ChatListenerMixin, InjectMixin, PanelApiMixin, Star):
     async def _on_adapter_activated(self, adapter):
         if self._terminated:
             return
+        await self._sync_native_adapter_to_bridge_config(adapter)
         mode = self._str("run_mode").lower() or "auto"
         if mode in ("auto", "adapter") and self._bridge_active:
             adapter_id = adapter.meta().id if callable(getattr(adapter, "meta", None)) else PLATFORM_ADAPTER_NAME
@@ -192,6 +193,292 @@ class McBridge(McpMixin, ChatListenerMixin, InjectMixin, PanelApiMixin, Star):
             )
             await self._stop_bridge_loops()
             self._note("config", f"已自动切换至独立平台模式（{adapter_id}）")
+
+    _SHARED_STR_SYNC_KEYS = (
+        "mcp_server_name",
+        "mcp_url",
+        "mcp_auth_token",
+        "companion_name",
+        "owner_mc_name",
+        "self_mc_name",
+        "say_mode",
+        "chat_listen_host",
+        "chat_listen_token",
+        "wake_prompt",
+        "mc_scene_prompt",
+        "world_pack_name",
+        "world_name",
+    )
+    _SHARED_INT_SYNC_KEYS = (
+        "poll_wait_seconds",
+        "backoff_seconds",
+        "chat_listen_port",
+        "max_buffer",
+        "public_flush_seconds",
+        "wake_interval_seconds",
+    )
+    _SHARED_BOOL_SYNC_KEYS = (
+        "chat_listen_enabled",
+        "wake_swallow_reply",
+        "world_tag_enabled",
+    )
+    _ALL_SYNC_BRIDGE_KEYS = frozenset(
+        _SHARED_STR_SYNC_KEYS
+        + _SHARED_INT_SYNC_KEYS
+        + _SHARED_BOOL_SYNC_KEYS
+        + ("mc_group_enabled", "mc_group_id")
+    )
+
+    def _build_shared_adapter_fields_from_bridge(self) -> dict:
+        raw_gid = self._str("mc_group_id")
+        gid = sanitize_native_user_id(raw_gid if raw_gid else "mc_world", fallback="mc_world")[:32]
+        out: dict = {
+            "session_mode": "group" if self._bool("mc_group_enabled") else "private",
+            "mc_group_id": gid,
+        }
+        for key in self._SHARED_STR_SYNC_KEYS:
+            out[key] = self._str(key)
+        if not out["mcp_server_name"]:
+            out["mcp_server_name"] = "numen"
+        if not out["say_mode"]:
+            out["say_mode"] = "command"
+        if not out["chat_listen_host"]:
+            out["chat_listen_host"] = "127.0.0.1"
+        for key in self._SHARED_INT_SYNC_KEYS:
+            out[key] = self._int(key)
+        for key in self._SHARED_BOOL_SYNC_KEYS:
+            out[key] = self._bool(key)
+        return out
+
+    def _build_adapter_config_from_bridge(self, adapter_id: str = PLATFORM_ADAPTER_NAME) -> dict:
+        """按当前借壳桥接配置生成完整的 minecraft_numen 独立平台适配器配置字典。"""
+        cfg = {
+            "id": adapter_id,
+            "type": PLATFORM_ADAPTER_NAME,
+            "enable": True,
+        }
+        cfg.update(self._build_shared_adapter_fields_from_bridge())
+        return cfg
+
+    def _locate_platform_manager_and_list(self):
+        pm = getattr(self.context, "platform_manager", None)
+        astrbot_cfg = getattr(pm, "astrbot_config", None) if pm is not None else None
+        if astrbot_cfg is None:
+            get_cfg = getattr(self.context, "get_config", None)
+            if callable(get_cfg):
+                try:
+                    astrbot_cfg = get_cfg()
+                except Exception:
+                    astrbot_cfg = None
+        platforms = getattr(pm, "platforms_config", None) if pm is not None else None
+        if not isinstance(platforms, list) and isinstance(astrbot_cfg, dict):
+            cand = astrbot_cfg.get("platform")
+            if isinstance(cand, list):
+                platforms = cand
+        return pm, astrbot_cfg, platforms
+
+    @staticmethod
+    async def _reload_platform_entry(pm, entry: dict) -> None:
+        reload_fn = getattr(pm, "reload", None)
+        if callable(reload_fn):
+            await reload_fn(entry)
+            return
+        load_fn = getattr(pm, "load_platform", None)
+        if callable(load_fn):
+            await load_fn(entry)
+
+    async def _sync_native_adapter_to_bridge_config(self, adapter) -> bool:
+        """独立平台在「消息平台」侧被修改并启动时，反向同步共享配置回插件配置（防循环）。"""
+        if not isinstance(self.config, dict) or adapter is None:
+            return False
+        updates: dict = {}
+        for key in self._SHARED_STR_SYNC_KEYS:
+            val = adapter._str(key)
+            if self._str(key) != val:
+                updates[key] = val
+        for key in self._SHARED_INT_SYNC_KEYS:
+            val = adapter._int(key)
+            if self._int(key) != val:
+                updates[key] = val
+        for key in self._SHARED_BOOL_SYNC_KEYS:
+            val = adapter._bool(key)
+            if self._bool(key) != val:
+                updates[key] = val
+        want_group = adapter._str("session_mode").lower() == "group"
+        if self._bool("mc_group_enabled") != want_group:
+            updates["mc_group_enabled"] = want_group
+        gid = adapter._mc_group_id()
+        if gid and self._str("mc_group_id") != gid:
+            updates["mc_group_id"] = gid
+        if not updates:
+            return False
+        self.config.update(updates)
+        if "max_buffer" in updates:
+            self._resize_public_buffer()
+        saver = getattr(self.config, "save_config", None)
+        if callable(saver):
+            try:
+                await asyncio.to_thread(saver)
+            except Exception as exc:
+                logger.warning(
+                    "[mc_numen_bridge] 反向同步独立平台配置保存失败 error_type=%s",
+                    type(exc).__name__,
+                )
+        logger.info(
+            "[mc_numen_bridge] 已从独立平台反向同步 %d 项共享配置：%s",
+            len(updates),
+            ", ".join(sorted(updates)),
+        )
+        return True
+
+    async def _sync_bridge_config_to_native_adapter(self, *, reload_enabled: bool = True) -> tuple[str, str]:
+        """将当前借壳桥接的共享配置同步到已有的 minecraft_numen 消息平台实例。
+
+        - 若已有启用中的实例：同步写入并重载，立刻热生效；
+        - 若仅有已停用的实例：静默同步配置并保存，不改变其停用状态；
+        - 若尚无 minecraft_numen 实例：返回 ``("none", "")``（不擅自新建）。
+        """
+        pm, astrbot_cfg, platforms = self._locate_platform_manager_and_list()
+        if pm is None or not isinstance(platforms, list):
+            return ("unavailable", "")
+        existing = [
+            item for item in platforms
+            if isinstance(item, dict) and item.get("type") == PLATFORM_ADAPTER_NAME
+        ]
+        if not existing:
+            return ("none", "")
+
+        shared = self._build_shared_adapter_fields_from_bridge()
+        changed_targets: list[dict] = []
+        for entry in existing:
+            dirty = False
+            for k, v in shared.items():
+                if entry.get(k) != v:
+                    entry[k] = v
+                    dirty = True
+            if dirty:
+                changed_targets.append(entry)
+
+        if not changed_targets:
+            return ("unchanged", "")
+
+        saver = getattr(astrbot_cfg, "save_config", None)
+        if callable(saver):
+            await asyncio.to_thread(saver)
+
+        reloaded_ids: list[str] = []
+        if reload_enabled:
+            for entry in changed_targets:
+                if bool(entry.get("enable", False)):
+                    await self._reload_platform_entry(pm, entry)
+                    reloaded_ids.append(str(entry.get("id") or PLATFORM_ADAPTER_NAME))
+
+        if reloaded_ids:
+            ids_str = ", ".join(reloaded_ids)
+            self._note("config", f"已同步配置并重载独立平台：{ids_str}")
+            return ("reloaded", f"已自动同步到独立平台 {ids_str} 并重载生效")
+        ids_str = ", ".join(str(e.get("id") or PLATFORM_ADAPTER_NAME) for e in changed_targets)
+        return ("saved", f"已同步保存到未启用的独立平台配置：{ids_str}")
+
+    async def _ensure_native_adapter_from_bridge(self, *, overwrite: bool = False) -> tuple[str, str]:
+        """根据当前借壳桥接配置，自动新增、启用或覆盖同步 minecraft_numen 消息平台实例。
+
+        返回 ``(action, detail)``：
+        - ``created``：此前无 minecraft_numen 平台，已按借壳配置自动新建并启用
+        - ``enabled``：此前有已停用的 minecraft_numen 平台，已自动启用（保留或同步配置）
+        - ``synced``：``overwrite=True`` 时已将借壳配置同步覆盖到已有平台并重载
+        - ``exists``：已有启用中的 minecraft_numen 平台且未要求覆盖，直接复用
+        - ``unavailable`` / ``error``：当前环境不支持自动操作或执行异常
+        """
+        pm, astrbot_cfg, platforms = self._locate_platform_manager_and_list()
+        if pm is None or not isinstance(platforms, list):
+            return (
+                "unavailable",
+                "当前 AstrBot 环境暂不支持自动新增消息平台，请手动前往「消息平台 → 新增适配器」添加 minecraft_numen",
+            )
+
+        existing = [
+            item for item in platforms
+            if isinstance(item, dict) and item.get("type") == PLATFORM_ADAPTER_NAME
+        ]
+
+        async def _save_astrbot_config():
+            saver = getattr(astrbot_cfg, "save_config", None)
+            if callable(saver):
+                await asyncio.to_thread(saver)
+
+        try:
+            if existing and not overwrite:
+                enabled_item = next((x for x in existing if bool(x.get("enable", False))), None)
+                if enabled_item is not None:
+                    aid = str(enabled_item.get("id") or PLATFORM_ADAPTER_NAME)
+                    if self._resolve_active_adapter() is None:
+                        await self._stop_bridge_loops()
+                        await self._reload_platform_entry(pm, enabled_item)
+                        self._note("config", f"已重新加载独立平台 {aid}")
+                        return ("enabled", f"已重新加载已启用的独立平台 {aid}")
+                    return ("exists", f"已检测到启用中的独立平台 {aid}，保留其现有配置")
+
+                target = existing[0]
+                aid = str(target.get("id") or PLATFORM_ADAPTER_NAME)
+                await self._stop_bridge_loops()
+                target["enable"] = True
+                target.update(self._build_shared_adapter_fields_from_bridge())
+                await _save_astrbot_config()
+                await self._reload_platform_entry(pm, target)
+                self._note("config", f"已同步借壳配置并启用独立平台 {aid}")
+                logger.info("[mc_numen_bridge] 已同步借壳配置并自动启用独立平台 %s", aid)
+                return ("enabled", f"已同步借壳配置并自动启用独立平台 {aid}（session_mode={target['session_mode']}）")
+
+            if existing and overwrite:
+                target = next((x for x in existing if bool(x.get("enable", False))), existing[0])
+                aid = str(target.get("id") or PLATFORM_ADAPTER_NAME)
+                await self._stop_bridge_loops()
+                new_cfg = self._build_adapter_config_from_bridge(aid)
+                target.update(new_cfg)
+                await _save_astrbot_config()
+                await self._reload_platform_entry(pm, target)
+                self._note("config", f"已将借壳配置同步覆盖到独立平台 {aid}")
+                logger.info(
+                    "[mc_numen_bridge] 已将借壳配置同步覆盖到独立平台 %s（session_mode=%s）",
+                    aid, new_cfg["session_mode"],
+                )
+                return (
+                    "synced",
+                    f"已将当前借壳配置同步覆盖到独立平台 {aid} 并重新加载（session_mode={new_cfg['session_mode']}）",
+                )
+
+            used_ids = {
+                str(item.get("id") or "").strip()
+                for item in platforms
+                if isinstance(item, dict)
+            }
+            adapter_id = PLATFORM_ADAPTER_NAME
+            suffix = 1
+            while adapter_id in used_ids:
+                adapter_id = f"{PLATFORM_ADAPTER_NAME}_{suffix}"
+                suffix += 1
+
+            await self._stop_bridge_loops()
+            entry = self._build_adapter_config_from_bridge(adapter_id)
+            platforms.append(entry)
+            await _save_astrbot_config()
+            await self._reload_platform_entry(pm, entry)
+            self._note("config", f"已自动新增并启用独立平台 {adapter_id}")
+            logger.info(
+                "[mc_numen_bridge] 已根据借壳桥接配置自动新增并启用独立平台 %s（session_mode=%s）",
+                adapter_id, entry["session_mode"],
+            )
+            return (
+                "created",
+                f"已根据当前借壳配置自动新增并启用消息平台 {adapter_id}（session_mode={entry['session_mode']}）",
+            )
+        except Exception as exc:
+            logger.warning(
+                "[mc_numen_bridge] 自动新增/同步独立平台失败 error_type=%s error=%s",
+                type(exc).__name__, str(exc)[:160],
+            )
+            return ("error", f"自动新增/同步独立平台失败：{type(exc).__name__}: {str(exc)[:120]}")
 
     def _resize_public_buffer(self):
         """按当前 max_buffer 配置重建公屏缓冲区。"""
@@ -328,7 +615,14 @@ class McBridge(McpMixin, ChatListenerMixin, InjectMixin, PanelApiMixin, Star):
     async def initialize(self):
         set_shared_context(self.context)
         register_activation_listener(self._on_adapter_activated)
+        existing_adapter = self._resolve_active_adapter()
+        if existing_adapter is not None:
+            await self._sync_native_adapter_to_bridge_config(existing_adapter)
         await self._apply_run_mode()
+        if self._str("run_mode").lower() == "adapter":
+            action, detail = await self._ensure_native_adapter_from_bridge(overwrite=False)
+            if action in ("created", "enabled"):
+                logger.info("[mc_numen_bridge] %s", detail)
         if not self._bridge_active:
             await self._load_server_config_async()
             logger.info(
@@ -353,6 +647,8 @@ class McBridge(McpMixin, ChatListenerMixin, InjectMixin, PanelApiMixin, Star):
                              "MC 桥测试回复发进游戏（WebUI 面板）")
                 register_api(f"/{PLUGIN_NAME}/page/script", self.api_script_download, ["POST"],
                              "MC 桥生成预填的 PC 公屏监听脚本（WebUI 面板）")
+                register_api(f"/{PLUGIN_NAME}/page/provision_adapter", self.api_provision_adapter, ["POST"],
+                             "MC 桥根据借壳配置自动新增或同步独立消息平台（WebUI 面板）")
         except Exception as exc:
             logger.warning("[mc_numen_bridge] 面板 API 注册失败 error=%s", type(exc).__name__)
 

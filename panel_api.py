@@ -199,11 +199,38 @@ class PanelApiMixin:
             notes.append(f"公屏缓冲上限已调整为 {self._public_buffer.maxlen} 行")
 
         run_mode_changed = before.get("run_mode") != self._raw("run_mode")
+        synced_or_created = False
         if run_mode_changed:
             await self._apply_run_mode()
+            mode_now = self._str("run_mode").lower() or "auto"
             notes.append(
-                f"运行模式已更新为 {self._str('run_mode') or 'auto'}（当前生效：{self._active_mode()}）"
+                f"运行模式已更新为 {mode_now}（当前生效：{self._active_mode()}）"
             )
+            if mode_now == "adapter":
+                prov_action, prov_detail = await self._ensure_native_adapter_from_bridge(overwrite=False)
+                if prov_action in ("created", "synced"):
+                    synced_or_created = True
+                if prov_detail:
+                    notes.append(prov_detail)
+            elif mode_now == "bridge" and self._resolve_active_adapter() is not None:
+                notes.append("提示：消息平台中仍有运行中的 minecraft_numen 实例，如遇 8766 端口冲突请先将其停用")
+
+        if not synced_or_created and any(k in self._ALL_SYNC_BRIDGE_KEYS for k in changes):
+            sync_action, sync_detail = await self._sync_bridge_config_to_native_adapter(reload_enabled=True)
+            if sync_action in ("reloaded", "saved"):
+                synced_or_created = True
+            if sync_detail:
+                notes.append(sync_detail)
+
+        if (
+            not synced_or_created
+            and not run_mode_changed
+            and self._str("run_mode").lower() == "adapter"
+            and self._resolve_active_adapter() is None
+        ):
+            prov_action, prov_detail = await self._ensure_native_adapter_from_bridge(overwrite=False)
+            if prov_action in ("created", "enabled") and prov_detail:
+                notes.append(prov_detail)
 
         listen_changed = any(before.get(k) != self._raw(k) for k in
                              ("chat_listen_enabled", "chat_listen_host", "chat_listen_port"))
@@ -238,11 +265,6 @@ class PanelApiMixin:
                 await self._restart_wake_loop()
                 notes.append("定时唤醒已按新设置重启" if self._int("wake_interval_seconds") > 0
                              else "定时唤醒已关闭")
-        elif any(k in changes for k in ("mcp_url", "mcp_auth_token", "mcp_server_name",
-                                        "companion_name", "chat_listen_enabled",
-                                        "chat_listen_host", "chat_listen_port",
-                                        "chat_listen_token", "wake_interval_seconds")):
-            notes.append("当前由独立平台适配器接管，借壳配置已保存；适配器自身参数请在「消息平台 → minecraft_numen」中调整")
 
         if saved:
             self._note("config", "面板保存：" + ", ".join(sorted(changes)))
@@ -390,4 +412,23 @@ class PanelApiMixin:
             "url": url,
             "has_token": bool(token),
             "content": script,
+        })
+
+    async def api_provision_adapter(self):
+        """一键按当前借壳桥接配置新增、启用或覆盖同步 minecraft_numen 独立消息平台。"""
+        try:
+            payload = await request.json(default={})
+        except Exception:
+            payload = {}
+        if not isinstance(payload, dict):
+            payload = {}
+        overwrite = bool(payload.get("overwrite", False))
+        action, detail = await self._ensure_native_adapter_from_bridge(overwrite=overwrite)
+        ok = action in ("created", "enabled", "synced", "exists")
+        return json_response({
+            "ok": ok,
+            "action": action,
+            "message": detail,
+            "error": "" if ok else detail,
+            "status": self._status_payload(),
         })
