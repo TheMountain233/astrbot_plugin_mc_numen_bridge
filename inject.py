@@ -387,6 +387,6 @@ class InjectMixin:
     _MC_SAY_MAX_LEN = MC_SAY_MAX_LEN
     _MC_SAY_INTERVAL = MC_SAY_INTERVAL
     _WAKE_TEXT = (
-        "定时唤醒：去做点什么，不要干杵着。若之前已有命令或目标，则继续遵循；"
+        "定时唤醒：在mc里去找点事做，不要干杵着。若之前已有命令或目标，则继续遵循；"
         "若本轮调用工具做了具体行动，回复里用一两句话简短交代做了什么与结果。"
     )
