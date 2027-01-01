@@ -1,4 +1,20 @@
 {
+  "run_mode": {
+    "description": "运行模式（借壳桥接 / 独立平台）",
+    "type": "string",
+    "default": "auto",
+    "options": [
+      "auto",
+      "bridge",
+      "adapter"
+    ],
+    "labels": [
+      "自动（推荐：启用 minecraft_numen 平台适配器时自动让出，否则跑借壳桥接）",
+      "强制借壳桥接（始终复用 QQ/OneBot 会话）",
+      "仅独立平台适配器（关闭借壳轮询与公屏监听，由消息平台中的 minecraft_numen 接管）"
+    ],
+    "hint": "auto：未启用 minecraft_numen 适配器时按原借壳桥接运行，一旦在「消息平台」启用 minecraft_numen 则自动暂停借壳轮询与 8766 端口监听避免冲突；bridge：始终运行借壳桥接；adapter：只保留插件工具/面板/事件钩子，由独立平台适配器接管连接。"
+  },
   "mcp_server_name": {
     "description": "MCP 服务器名",
     "hint": "data/mcp_server.json 里 mcpServers 下给你的 Numen MCP 起的名字。默认 numen。",

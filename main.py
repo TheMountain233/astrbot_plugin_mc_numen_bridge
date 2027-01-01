@@ -23,7 +23,15 @@ from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.star import Context, Star, register
 
-from .constants import PLUGIN_NAME, PLUGIN_VERSION, DEFAULTS
+from .constants import PLUGIN_NAME, PLUGIN_VERSION, PLATFORM_ADAPTER_NAME, DEFAULTS
+from .core.utils import parse_bindings
+from .adapter import (
+    get_active_adapters,
+    get_primary_adapter,
+    register_activation_listener,
+    set_shared_context,
+    unregister_activation_listener,
+)
 from .mcp_client import McpMixin
 from .chat_listener import ChatListenerMixin
 from .inject import InjectMixin
@@ -40,6 +48,7 @@ class McBridge(McpMixin, ChatListenerMixin, InjectMixin, PanelApiMixin, Star):
     def __init__(self, context: Context, config: dict | None = None):
         super().__init__(context)
         self._terminated = False
+        self._bridge_active = False
         self._notes: deque[dict] = deque(maxlen=30)
         self.config = config if isinstance(config, dict) else {}
         self._task: asyncio.Task | None = None
@@ -63,6 +72,127 @@ class McBridge(McpMixin, ChatListenerMixin, InjectMixin, PanelApiMixin, Star):
         self._recent_injects: deque[dict] = deque(maxlen=20)
         logger.info("[mc_numen_bridge] 已就位（版本 %s，AI 生成）", PLUGIN_VERSION)
 
+    def _resolve_active_adapter(self):
+        return get_primary_adapter()
+
+    def _has_enabled_native_adapter(self) -> bool:
+        if get_primary_adapter() is not None:
+            return True
+        pm = getattr(self.context, "platform_manager", None)
+        get_insts = getattr(pm, "get_insts", None)
+        if callable(get_insts):
+            try:
+                for inst in get_insts() or []:
+                    meta_fn = getattr(inst, "meta", None)
+                    meta = meta_fn() if callable(meta_fn) else None
+                    if getattr(meta, "name", "") == PLATFORM_ADAPTER_NAME:
+                        return True
+            except Exception:
+                pass
+        get_cfg = getattr(self.context, "get_config", None)
+        if callable(get_cfg):
+            try:
+                cfg = get_cfg()
+                platforms = cfg.get("platform") if isinstance(cfg, dict) else None
+                if isinstance(platforms, list):
+                    for item in platforms:
+                        if (
+                            isinstance(item, dict)
+                            and item.get("type") == PLATFORM_ADAPTER_NAME
+                            and bool(item.get("enable", False))
+                        ):
+                            return True
+            except Exception:
+                pass
+        return False
+
+    def _should_run_bridge(self) -> bool:
+        mode = self._str("run_mode").lower() or "auto"
+        if mode == "bridge":
+            return True
+        if mode == "adapter":
+            return False
+        return not self._has_enabled_native_adapter()
+
+    def _active_mode(self) -> str:
+        if self._bridge_active:
+            return "bridge"
+        if self._resolve_active_adapter() is not None:
+            return "adapter"
+        return "standby"
+
+    def _active_runtime(self):
+        if not self._bridge_active:
+            adapter = self._resolve_active_adapter()
+            if adapter is not None:
+                return adapter
+        return self
+
+    def _active_adapter_ids(self) -> list[str]:
+        return list(get_active_adapters().keys())
+
+    async def _start_bridge_loops(self):
+        if self._terminated or self._bridge_active:
+            return
+        self._bridge_active = True
+        await self._load_server_config_async()
+        self._task = asyncio.create_task(self._poll_loop())
+        if self._bool("chat_listen_enabled"):
+            self._web_task = asyncio.create_task(self._start_web())
+            self._flush_task = asyncio.create_task(self._flush_loop())
+        if self._int("wake_interval_seconds") > 0:
+            self._wake_task = asyncio.create_task(self._wake_loop())
+
+    async def _stop_bridge_loops(self):
+        self._bridge_active = False
+        tasks = (self._task, self._web_task, self._flush_task, self._wake_task)
+        self._task = self._web_task = self._flush_task = self._wake_task = None
+        for task in tasks:
+            if task and not task.done():
+                task.cancel()
+        for task in tasks:
+            if task:
+                try:
+                    await task
+                except (asyncio.CancelledError, Exception):
+                    pass
+        if self._web_runner is not None:
+            try:
+                await self._web_runner.cleanup()
+            except Exception:
+                pass
+            self._web_runner = None
+        self._connected = False
+        self._session_id = ""
+        adapter = self._resolve_active_adapter()
+        if adapter is None or not getattr(adapter, "_tools_registered", False):
+            self._unregister_numen_tools()
+        else:
+            self._numen_tools = []
+            self._tools_registered = False
+
+    async def _apply_run_mode(self):
+        if self._terminated:
+            return
+        should_bridge = self._should_run_bridge()
+        if should_bridge and not self._bridge_active:
+            await self._start_bridge_loops()
+        elif not should_bridge and self._bridge_active:
+            await self._stop_bridge_loops()
+
+    async def _on_adapter_activated(self, adapter):
+        if self._terminated:
+            return
+        mode = self._str("run_mode").lower() or "auto"
+        if mode in ("auto", "adapter") and self._bridge_active:
+            adapter_id = adapter.meta().id if callable(getattr(adapter, "meta", None)) else PLATFORM_ADAPTER_NAME
+            logger.info(
+                "[mc_numen_bridge] 检测到原生平台适配器 %s 已激活，借壳桥接模式自动让出 MCP 与公屏监听端口",
+                adapter_id,
+            )
+            await self._stop_bridge_loops()
+            self._note("config", f"已自动切换至独立平台模式（{adapter_id}）")
+
     def _resize_public_buffer(self):
         """按当前 max_buffer 配置重建公屏缓冲区。"""
         new_max = max(1, self._int("max_buffer"))
@@ -82,9 +212,10 @@ class McBridge(McpMixin, ChatListenerMixin, InjectMixin, PanelApiMixin, Star):
         async with self._get_mcp_lock():
             self._connected = False
             self._session_id = ""
-            self._unregister_numen_tools()
+            if self._should_run_bridge():
+                self._unregister_numen_tools()
             await self._load_server_config_async()
-        if not self._terminated:
+        if self._should_run_bridge() and not self._terminated:
             self._task = asyncio.create_task(self._poll_loop())
 
     async def _restart_wake_loop(self):
@@ -97,7 +228,7 @@ class McBridge(McpMixin, ChatListenerMixin, InjectMixin, PanelApiMixin, Star):
                 await task
             except (asyncio.CancelledError, Exception):
                 pass
-        if self._int("wake_interval_seconds") > 0 and not self._terminated:
+        if self._should_run_bridge() and self._int("wake_interval_seconds") > 0 and not self._terminated:
             self._wake_task = asyncio.create_task(self._wake_loop())
 
     async def _restart_web_listener(self):
@@ -117,7 +248,7 @@ class McBridge(McpMixin, ChatListenerMixin, InjectMixin, PanelApiMixin, Star):
             except Exception:
                 pass
             self._web_runner = None
-        if self._bool("chat_listen_enabled") and not self._terminated:
+        if self._should_run_bridge() and self._bool("chat_listen_enabled") and not self._terminated:
             self._web_task = asyncio.create_task(self._start_web())
             self._flush_task = asyncio.create_task(self._flush_loop())
         else:
@@ -150,7 +281,7 @@ class McBridge(McpMixin, ChatListenerMixin, InjectMixin, PanelApiMixin, Star):
     # ---- 事件钩子（必须留在入口模块：AstrBot 按 handler_module_path 找插件注册表） ----
     @filter.on_llm_request()
     async def on_mc_llm_request(self, event, req):
-        """MC 群窗口的请求：往 system prompt 里加一段现场提示。"""
+        """MC 群窗口 / 原生平台窗口的请求：往 system prompt 里加一段现场提示。"""
         return await self._on_llm_request_impl(event, req)
 
     @filter.on_decorating_result(priority=-1000)
@@ -165,44 +296,7 @@ class McBridge(McpMixin, ChatListenerMixin, InjectMixin, PanelApiMixin, Star):
 
     @staticmethod
     def _parse_bindings(raw) -> list[dict]:
-        if raw is None:
-            return []
-        if isinstance(raw, str):
-            rows = [r.strip() for r in raw.replace("，", "\n").replace(",", "\n").splitlines()
-                    if r.strip() and not r.strip().startswith("#")]
-        elif isinstance(raw, (list, tuple)):
-            rows = list(raw)
-        else:
-            raise ValueError("friend_bindings 要是列表或一行一条的文本")
-        out: list[dict] = []
-        seen_qq: set[str] = set()
-        seen_mc: set[str] = set()
-        for row in rows:
-            if isinstance(row, dict):
-                qq = str(row.get("qq") or "").strip()
-                mc = str(row.get("mc_name") or "").strip()
-            else:
-                text = str(row).strip()
-                if not text or text.startswith("#"):
-                    continue
-                sep = "=" if "=" in text else ("：" if "：" in text else ":")
-                if sep not in text:
-                    raise ValueError(f"看不懂这一行：{text[:40]}（写成 QQ号 = MC 名）")
-                left, right = text.split(sep, 1)
-                qq, mc = left.strip(), right.strip()
-            if not qq.isdigit() or not (5 <= len(qq) <= 14):
-                raise ValueError(f"QQ 号不对：{qq[:20]}")
-            if not (1 <= len(mc) <= 24):
-                raise ValueError(f"MC 名不对：{mc[:24]}")
-            key_mc = mc.casefold()
-            if qq in seen_qq or key_mc in seen_mc:
-                raise ValueError(f"重复的对照：{qq} / {mc}")
-            seen_qq.add(qq)
-            seen_mc.add(key_mc)
-            out.append({"qq": qq, "mc_name": mc})
-            if len(out) > 20:
-                raise ValueError("对照表最多 20 条")
-        return out
+        return parse_bindings(raw)
 
     def _bindings(self) -> list[dict]:
         try:
@@ -232,13 +326,16 @@ class McBridge(McpMixin, ChatListenerMixin, InjectMixin, PanelApiMixin, Star):
         return (self._str("mc_group_id") or "mc").strip()[:32] or "mc"
 
     async def initialize(self):
-        await self._load_server_config_async()
-        self._task = asyncio.create_task(self._poll_loop())
-        if self._bool("chat_listen_enabled"):
-            self._web_task = asyncio.create_task(self._start_web())
-            self._flush_task = asyncio.create_task(self._flush_loop())
-        if self._int("wake_interval_seconds") > 0:
-            self._wake_task = asyncio.create_task(self._wake_loop())
+        set_shared_context(self.context)
+        register_activation_listener(self._on_adapter_activated)
+        await self._apply_run_mode()
+        if not self._bridge_active:
+            await self._load_server_config_async()
+            logger.info(
+                "[mc_numen_bridge] 当前处于 %s 模式（run_mode=%s），借壳桥接轮询与公屏监听已暂停，避免与原生平台适配器冲突",
+                self._active_mode(),
+                self._str("run_mode") or "auto",
+            )
         try:
             register_api = getattr(self.context, "register_web_api", None)
             if callable(register_api):
@@ -261,21 +358,9 @@ class McBridge(McpMixin, ChatListenerMixin, InjectMixin, PanelApiMixin, Star):
 
     async def terminate(self):
         self._terminated = True
-        for task in (self._task, self._web_task, self._flush_task, self._wake_task):
-            if task:
-                task.cancel()
-        for task in (self._task, self._web_task, self._flush_task, self._wake_task):
-            if task:
-                try:
-                    await task
-                except (asyncio.CancelledError, Exception):
-                    pass
-        if self._web_runner is not None:
-            try:
-                await self._web_runner.cleanup()
-            except Exception:
-                pass
+        unregister_activation_listener(self._on_adapter_activated)
+        await self._stop_bridge_loops()
         if self._http and not self._http.closed:
             await self._http.close()
-        self._task = self._web_task = self._flush_task = self._wake_task = None
-        self._unregister_numen_tools()
+        if not get_active_adapters():
+            set_shared_context(None)

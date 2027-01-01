@@ -94,8 +94,32 @@ def _install_stubs():
 
         event_mod = types.ModuleType("astrbot.api.event")
 
+        class _MessageChain:
+            def __init__(self, chain=None):
+                self.chain = list(chain or [])
+
         class _AstrMessageEvent:
-            pass
+            def __init__(self, message_str="", message_obj=None, platform_meta=None, session_id=""):
+                self.message_str = message_str
+                self.message_obj = message_obj
+                self.platform_meta = platform_meta
+                self.session_id = session_id
+                self._extras = {}
+                self.is_wake = False
+                self.is_at_or_wake_command = False
+                self.super_sent = []
+
+            def set_extra(self, k, v):
+                self._extras[k] = v
+
+            def get_extra(self, k, default=None):
+                return self._extras.get(k, default)
+
+            def get_platform_name(self):
+                return getattr(self.platform_meta, "name", "")
+
+            async def send(self, message):
+                self.super_sent.append(message)
 
         class _Filter:
             class EventMessageType:
@@ -114,6 +138,7 @@ def _install_stubs():
                 return lambda fn: fn
 
         event_mod.AstrMessageEvent = _AstrMessageEvent
+        event_mod.MessageChain = _MessageChain
         event_mod.filter = _Filter
 
         mc_mod = types.ModuleType("astrbot.api.message_components")
@@ -143,10 +168,55 @@ def _install_stubs():
             GROUP_MESSAGE = "GroupMessage"
             FRIEND_MESSAGE = "FriendMessage"
 
+        class _PlatformMetadata:
+            def __init__(
+                self,
+                name="",
+                description="",
+                id="",
+                adapter_display_name="",
+                support_streaming_message=False,
+                support_proactive_message=False,
+            ):
+                self.name = name
+                self.description = description
+                self.id = id
+                self.adapter_display_name = adapter_display_name
+                self.support_streaming_message = support_streaming_message
+                self.support_proactive_message = support_proactive_message
+
+        class _Platform:
+            def __init__(self, platform_config=None, event_queue=None):
+                self.config = platform_config or {}
+                self._event_queue = event_queue
+                self.super_proactive_sent = []
+
+            def commit_event(self, event):
+                if self._event_queue is not None:
+                    self._event_queue.put_nowait(event)
+
+            async def send_by_session(self, session, message_chain):
+                self.super_proactive_sent.append((session, message_chain))
+
+        plat_mod._REGISTERED_ADAPTERS = {}
+
+        def _register_platform_adapter(name, desc="", **kwargs):
+            def _decorator(cls):
+                plat_mod._REGISTERED_ADAPTERS[name] = {
+                    "cls": cls,
+                    "desc": desc,
+                    "kwargs": kwargs,
+                }
+                return cls
+            return _decorator
+
         plat_mod.AstrBotMessage = _AstrBotMessage
         plat_mod.Group = _Group
         plat_mod.MessageMember = _MessageMember
         plat_mod.MessageType = _MessageType
+        plat_mod.PlatformMetadata = _PlatformMetadata
+        plat_mod.Platform = _Platform
+        plat_mod.register_platform_adapter = _register_platform_adapter
 
         star_mod = types.ModuleType("astrbot.api.star")
 
@@ -863,10 +933,27 @@ class TestAdditionalFixesAndSelfService(unittest.IsolatedAsyncioTestCase):
     def test_zero_unused_imports_in_plugin_modules(self):
         import ast
 
-        for fname in ("main.py", "constants.py", "mcp_client.py", "chat_listener.py", "inject.py", "panel_api.py"):
+        rel_paths = [
+            "main.py",
+            "constants.py",
+            "mcp_client.py",
+            "chat_listener.py",
+            "inject.py",
+            "panel_api.py",
+            "core/__init__.py",
+            "core/utils.py",
+            "core/say_service.py",
+            "core/dedup.py",
+            "core/chat_parser.py",
+            "adapter/__init__.py",
+            "adapter/mc_event.py",
+            "adapter/mc_adapter.py",
+        ]
+        for fname in rel_paths:
             tree = ast.parse((REPO_ROOT / fname).read_text(encoding="utf-8"), fname)
             imports = []
             used = set()
+            exported: set[str] = set()
             for node in ast.walk(tree):
                 if isinstance(node, ast.Import):
                     for a in node.names:
@@ -876,8 +963,237 @@ class TestAdditionalFixesAndSelfService(unittest.IsolatedAsyncioTestCase):
                         imports.append(a.asname or a.name)
                 elif isinstance(node, ast.Name):
                     used.add(node.id)
-            unused = [n for n in imports if n not in used and n != "annotations"]
+                elif isinstance(node, ast.Assign):
+                    for target in node.targets:
+                        if isinstance(target, ast.Name) and target.id == "__all__":
+                            if isinstance(node.value, (ast.List, ast.Tuple)):
+                                for elt in node.value.elts:
+                                    if isinstance(elt, ast.Constant) and isinstance(elt.value, str):
+                                        exported.add(elt.value)
+            unused = [n for n in imports if n not in used and n not in exported and n != "annotations"]
             self.assertEqual(unused, [], f"{fname} has unused imports: {unused}")
+
+
+class TestPlatformAdapterAndDualMode(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.adapter_mod = importlib.import_module(f"{PKG_NAME}.adapter.mc_adapter")
+        self.utils_mod = importlib.import_module(f"{PKG_NAME}.core.utils")
+        self.adapter_mod._ACTIVE_ADAPTERS.clear()
+        self.adapter_mod._ACTIVATION_LISTENERS.clear()
+
+    def tearDown(self):
+        self.adapter_mod._ACTIVE_ADAPTERS.clear()
+        self.adapter_mod._ACTIVATION_LISTENERS.clear()
+        self.adapter_mod.set_shared_context(None)
+
+    def _make_adapter(self, **cfg):
+        base = {
+            "id": "mc_native",
+            "type": "minecraft_numen",
+            "enable": True,
+            "mcp_url": "http://127.0.0.1:8765/mcp",
+            "companion_name": "AdapterComp",
+            "owner_mc_name": "OwnerMC",
+            "self_mc_name": "BotMC",
+            "session_mode": "private",
+            "mc_group_id": "mc_world",
+            "chat_listen_enabled": True,
+            "chat_listen_host": "127.0.0.1",
+            "chat_listen_port": 8766,
+            "chat_listen_token": "adapter-tok",
+            "max_buffer": 20,
+            "wake_interval_seconds": 0,
+            "wake_swallow_reply": False,
+        }
+        base.update(cfg)
+        q: asyncio.Queue = asyncio.Queue()
+        adapter = self.adapter_mod.MinecraftNumenAdapter(base, {}, q)
+        return adapter, q
+
+    def test_sanitize_native_user_id_contract(self):
+        fn = self.utils_mod.sanitize_native_user_id
+        self.assertEqual(fn("Steve_01"), "Steve_01")
+        # Forbids colon, whitespace, path traversal, leading/trailing dots
+        for raw in ("mc:server", "bad: name", "..hidden..", "a..b", "foo bar:baz"):
+            cleaned = fn(raw)
+            self.assertNotIn(":", cleaned)
+            self.assertNotIn("..", cleaned)
+            self.assertFalse(any(ch.isspace() for ch in cleaned))
+            self.assertFalse(cleaned.startswith("."))
+            self.assertFalse(cleaned.endswith("."))
+            self.assertLessEqual(len(cleaned), 128)
+        # Non-ASCII/symbol-only falls back deterministically with hash suffix
+        cjk = fn("小明")
+        self.assertTrue(cjk.startswith("mc_player_"))
+        self.assertEqual(cjk, fn("小明"))
+        self.assertEqual(fn("   ", fallback="mc_owner"), "mc_owner")
+
+    def test_adapter_registered_and_metadata(self):
+        plat_mod = sys.modules["astrbot.api.platform"]
+        self.assertIn("minecraft_numen", plat_mod._REGISTERED_ADAPTERS)
+        reg = plat_mod._REGISTERED_ADAPTERS["minecraft_numen"]
+        self.assertIs(reg["cls"], self.adapter_mod.MinecraftNumenAdapter)
+        self.assertEqual(reg["kwargs"]["adapter_display_name"], "Minecraft (Numen)")
+
+        adapter, _ = self._make_adapter()
+        meta = adapter.meta()
+        self.assertEqual(meta.name, "minecraft_numen")
+        self.assertEqual(meta.id, "mc_native")
+        self.assertTrue(meta.support_proactive_message)
+        self.assertIsNotNone(adapter.get_client())
+
+    async def test_adapter_private_and_group_events_and_non_colon_ids(self):
+        # Private mode
+        adapter, q = self._make_adapter(session_mode="private")
+        resp = await adapter._handle_chat(_FakeRequest({"line": "<OwnerMC> 你好"}, {"X-Bridge-Token": "adapter-tok"}))
+        self.assertEqual(resp.status, 200)
+        self.assertTrue(resp.data["injected"])
+        ev = q.get_nowait()
+        self.assertEqual(ev.get_platform_name(), "minecraft_numen")
+        self.assertEqual(ev.message_obj.type, "FriendMessage")
+        self.assertEqual(ev.message_obj.sender.user_id, "OwnerMC")
+        self.assertEqual(ev.session_id, "OwnerMC")
+        self.assertTrue(ev.message_obj.message_id.startswith("mc-"))
+        self.assertTrue(ev.get_extra("mc_bridge"))
+        self.assertTrue(ev.get_extra("mc_bridge_native_adapter"))
+        self.assertIs(ev.client, adapter.get_client())
+
+        # Group mode: system line uses mc_server (no colon), player with colon sanitized
+        g_adapter, gq = self._make_adapter(session_mode="group", chat_listen_token="")
+        await g_adapter._handle_chat(_FakeRequest({"line": "Creeper blew up"}))
+        ev_sys = gq.get_nowait()
+        self.assertEqual(ev_sys.message_obj.type, "GroupMessage")
+        self.assertEqual(ev_sys.message_obj.sender.user_id, "mc_server")
+        self.assertNotIn(":", ev_sys.message_obj.sender.user_id)
+        self.assertTrue(ev_sys.is_wake)
+        self.assertTrue(ev_sys.is_at_or_wake_command)
+
+        await g_adapter._handle_chat(_FakeRequest({"line": "<foo:bar> hello"}))
+        ev_player = gq.get_nowait()
+        self.assertNotIn(":", ev_player.message_obj.sender.user_id)
+        self.assertEqual(ev_player.message_obj.sender.user_id, "foo_bar")
+
+    async def test_adapter_event_send_wakeup_swallow_and_proactive_send_by_session(self):
+        from astrbot.api.event import MessageChain
+        from astrbot.api.message_components import Plain
+
+        adapter, q = self._make_adapter(session_mode="private", wake_swallow_reply=True, chat_listen_token="")
+        adapter._send_text_to_game = AsyncMock(return_value=(["ok"], ["command"]))
+
+        # Normal message -> sends to game + calls super().send
+        await adapter._handle_chat(_FakeRequest({"line": "<OwnerMC> 说句话"}))
+        ev_normal = q.get_nowait()
+        chain = MessageChain([Plain("收到啦")])
+        await ev_normal.send(chain)
+        adapter._send_text_to_game.assert_awaited_once_with("收到啦")
+        self.assertEqual(len(ev_normal.super_sent), 1)
+
+        # Pure wakeup with wake_swallow_reply=True -> swallowed (neither game send nor super().send)
+        adapter._send_text_to_game.reset_mock()
+        adapter._inject("定时唤醒正文", sender_id="OwnerMC", sender_name="系统", group=False, wakeup=True)
+        ev_wake = q.get_nowait()
+        await ev_wake.send(MessageChain([Plain("自言自语")]))
+        adapter._send_text_to_game.assert_not_awaited()
+        self.assertEqual(len(ev_wake.super_sent), 0)
+
+        # Merged wakeup (extra player text appended) -> NOT swallowed
+        ev_wake.message_obj.message.append(Plain("玩家插话"))
+        await ev_wake.send(MessageChain([Plain("回复玩家")]))
+        adapter._send_text_to_game.assert_awaited_once_with("回复玩家")
+        self.assertEqual(len(ev_wake.super_sent), 1)
+
+        # Proactive send_by_session -> sends with [主动] prefix
+        adapter._send_text_to_game.reset_mock()
+        await adapter.send_by_session("minecraft_numen:FriendMessage:OwnerMC", MessageChain([Plain("早安")]))
+        adapter._send_text_to_game.assert_awaited_once_with("早安", note_prefix="[主动] ")
+        self.assertEqual(len(adapter.super_proactive_sent), 1)
+
+    async def test_dual_mode_auto_yields_on_adapter_activation_and_panel_delegates(self):
+        bridge, ctx = _make_bridge(run_mode="auto", chat_listen_enabled=False, wake_interval_seconds=0)
+
+        async def idle_loop():
+            await asyncio.sleep(60)
+
+        bridge._poll_loop = idle_loop
+        bridge._load_server_config_async = AsyncMock()
+        await bridge.initialize()
+        self.assertTrue(bridge._bridge_active)
+        self.assertEqual(bridge._active_mode(), "bridge")
+        bridge_poll_task = bridge._task
+        self.assertIsNotNone(bridge_poll_task)
+
+        # Activate native adapter -> auto mode yields bridge loops
+        adapter, q = self._make_adapter(chat_listen_enabled=False, wake_interval_seconds=0)
+        adapter._poll_loop = idle_loop
+        adapter._load_server_config_async = AsyncMock()
+        adapter._connected = True
+        adapter._url = "http://10.0.0.5:8765/mcp"
+
+        run_task = asyncio.create_task(adapter.run())
+        await asyncio.sleep(0.02)
+
+        self.assertFalse(bridge._bridge_active)
+        self.assertEqual(bridge._active_mode(), "adapter")
+        self.assertTrue(bridge_poll_task.cancelled() or bridge_poll_task.done())
+        self.assertIs(bridge._active_runtime(), adapter)
+
+        # Panel status & tools delegate to active adapter runtime
+        status = bridge._status_payload()
+        self.assertEqual(status["active_mode"], "adapter")
+        self.assertEqual(status["adapter_ids"], ["mc_native"])
+        self.assertEqual(status["companion"], "AdapterComp")
+        self.assertEqual(status["mcp_url"], "http://10.0.0.5:8765/mcp")
+        self.assertTrue(status["connected"])
+
+        adapter._ensure_connected = AsyncMock()
+        adapter._rpc = AsyncMock(return_value={"tools": [{"name": "look"}]})
+        resp_mcp = await bridge.api_test_mcp()
+        self.assertTrue(resp_mcp.data["ok"])
+        self.assertEqual(resp_mcp.data["url"], "http://10.0.0.5:8765/mcp")
+
+        panel_mod.request.json = AsyncMock(return_value={"host": "192.168.2.9"})
+        resp_script = await bridge.api_script_download()
+        self.assertTrue(resp_script.data["ok"])
+        self.assertTrue(resp_script.data["has_token"])
+        self.assertIn('$Token = "adapter-tok"', resp_script.data["content"])
+
+        # Native adapter event is skipped by bridge _forward_to_game_impl (no double-send)
+        adapter._inject("hello", sender_id="OwnerMC", sender_name="OwnerMC", group=False)
+        native_ev = q.get_nowait()
+        bridge._send_text_to_game = AsyncMock()
+        await bridge._forward_to_game_impl(native_ev)
+        bridge._send_text_to_game.assert_not_awaited()
+
+        # Scene prompt IS injected for minecraft_numen native platform events
+        req = types.SimpleNamespace(system_prompt="base prompt")
+        await bridge._on_llm_request_impl(native_ev, req)
+        self.assertIn("【Minecraft 现场】", req.system_prompt)
+
+        # Cleanup
+        run_task.cancel()
+        try:
+            await run_task
+        except asyncio.CancelledError:
+            pass
+        await bridge.terminate()
+        self.assertEqual(self.adapter_mod.get_active_adapters(), {})
+
+    async def test_run_mode_adapter_standby_and_validation(self):
+        bridge, _ = _make_bridge(run_mode="adapter", chat_listen_enabled=False, wake_interval_seconds=0)
+        bridge._poll_loop = AsyncMock()
+        bridge._load_server_config_async = AsyncMock()
+        await bridge.initialize()
+        self.assertFalse(bridge._bridge_active)
+        self.assertEqual(bridge._active_mode(), "standby")
+        bridge._poll_loop.assert_not_called()
+
+        # Invalid run_mode rejected with 400
+        panel_mod.request.json = AsyncMock(return_value={"run_mode": "invalid_mode"})
+        resp = await bridge.api_config_save()
+        self.assertEqual(resp.status_code, 400)
+        self.assertFalse(resp.data["ok"])
+
+        await bridge.terminate()
 
 
 if __name__ == "__main__":

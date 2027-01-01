@@ -19,8 +19,8 @@ from astrbot.core.utils.astrbot_path import get_astrbot_data_path
 
 from .constants import (
     PLUGIN_NAME, PLUGIN_VERSION, _NUMEN_TOOL_SKIP,
-    _QUERY_TAG_RE, _FROM_ATTR_RE, _SPEAKER_PAREN_RE,
 )
+from .core.chat_parser import extract_owner_queries, query_speaker
 
 
 class McpToolError(RuntimeError):
@@ -252,9 +252,10 @@ class McpMixin:
 
     def _unregister_numen_tools(self) -> None:
         """卸载已注册的 numen_* 工具并重置注册标记。"""
-        if self._numen_tools:
+        ctx = getattr(self, "context", None)
+        if self._numen_tools and ctx is not None:
             try:
-                mgr = getattr(getattr(self.context, "provider_manager", None), "llm_tools", None)
+                mgr = getattr(getattr(ctx, "provider_manager", None), "llm_tools", None)
                 if mgr is not None and hasattr(mgr, "remove_func"):
                     for name in list(self._numen_tools):
                         try:
@@ -268,6 +269,9 @@ class McpMixin:
 
     async def _register_numen_tools(self, *, force: bool = False):
         """把 Numen 的 MCP 工具注册成 AstrBot 的 LLM 工具（跳过长轮询和 say）。"""
+        ctx = getattr(self, "context", None)
+        if ctx is None or not hasattr(ctx, "add_llm_tools"):
+            return
         async with self._get_mcp_lock():
             if self._tools_registered and not force:
                 return
@@ -310,7 +314,7 @@ class McpMixin:
                 return
             self._unregister_numen_tools()
             try:
-                self.context.add_llm_tools(*added)
+                ctx.add_llm_tools(*added)
             except Exception as exc:
                 logger.warning("[mc_numen_bridge] 注册 Numen 工具失败 error=%s", type(exc).__name__)
                 return
@@ -369,38 +373,22 @@ class McpMixin:
     @staticmethod
     def _query_speaker(attrs: str) -> str:
         """从 <query ... from="player@xxx (名字)"> 里取出说话人的 MC 名。"""
-        raw = _FROM_ATTR_RE.search(attrs or "")
-        if not raw:
-            return ""
-        value = raw.group(1).strip()
-        paren = _SPEAKER_PAREN_RE.search(value)
-        if paren:
-            return paren.group(1).strip()
-        return value
+        return query_speaker(attrs)
 
     def _owner_queries(self, text: str) -> tuple[list[str], list[str]]:
         """按发言人筛 <query>：返回 (主人的话, 被丢下的别的话)。"""
-        owner = self._str("owner_mc_name").casefold()
-        self_name = (self._str("self_mc_name") or "").casefold()
-        mine, others = [], []
+        owner = self._str("owner_mc_name")
         if not owner:
             # 没填 owner_mc_name 就谁都不认：宁可漏听，也不把别人的话当成主人
             if not getattr(self, "_no_owner_warned", False):
                 self._no_owner_warned = True
                 logger.warning("[mc_numen_bridge] 未配置 owner_mc_name，游戏里的 <query> 一律忽略")
-            return mine, others
-        for match in _QUERY_TAG_RE.finditer(text or ""):
-            body = (match.group(2) or "").strip()
-            if not body:
-                continue
-            speaker = self._query_speaker(match.group(1)).casefold()
-            if speaker and speaker == self_name:
-                continue
-            if speaker == owner:
-                mine.append(body)
-            else:
-                others.append(body)
-        return mine, others
+            return [], []
+        return extract_owner_queries(
+            text,
+            owner_mc_name=owner,
+            self_mc_name=self._str("self_mc_name"),
+        )
 
     async def _poll_loop(self):
         while not getattr(self, "_terminated", False):

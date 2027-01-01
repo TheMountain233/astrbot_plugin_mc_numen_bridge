@@ -1055,6 +1055,16 @@
           <span class="tag-pill tag-req">核心必配</span>
         </div>
 
+        <div class="field">
+          <div class="field-label-row"><label for="run_mode">运行模式（借壳桥接 / 独立平台适配器）</label><span class="key-code">run_mode</span></div>
+          <select id="run_mode">
+            <option value="auto">auto · 自动（推荐：启用 minecraft_numen 平台适配器时自动让出）</option>
+            <option value="bridge">bridge · 强制借壳桥接（始终复用 QQ/OneBot 会话）</option>
+            <option value="adapter">adapter · 仅独立平台（暂停借壳轮询与 8766 端口，由消息平台接管）</option>
+          </select>
+          <div class="hint">若已在 AstrBot「消息平台 → 新增适配器」启用 <code>minecraft_numen</code>，本面板会自动监控该适配器的连接与日志；适配器自身参数请在「消息平台」页面修改。</div>
+        </div>
+
         <div class="two">
           <div class="field">
             <div class="field-label-row"><label for="mcp_server_name">MCP 服务名</label><span class="key-code">mcp_server_name</span></div>
@@ -1502,7 +1512,7 @@ const ICONS = {
 };
 
 const STR_KEYS = [
-  "say_mode","mc_group_id","mc_scene_prompt","wake_prompt",
+  "run_mode","say_mode","mc_group_id","mc_scene_prompt","wake_prompt",
   "mcp_server_name","companion_name","mcp_url","owner_qq",
   "bot_self_id","platform_id","owner_mc_name","self_mc_name","chat_listen_host"
 ];
@@ -1696,6 +1706,15 @@ function renderStatus(s) {
 
   // 扩展特性快捷状态条
   const chips = [];
+  const activeMode = String(s.active_mode || "bridge");
+  const adapterIds = Array.isArray(s.adapter_ids) && s.adapter_ids.length ? `（${s.adapter_ids.map(esc).join(", ")}）` : "";
+  if (activeMode === "adapter") {
+    chips.push(`<span class="chip active-emerald">◈ 运行模式：<strong>独立平台模式</strong>${adapterIds}</span>`);
+  } else if (activeMode === "standby") {
+    chips.push(`<span class="chip active-gold">◈ 运行模式：<strong>待机</strong>（等待启用 minecraft_numen 适配器）</span>`);
+  } else {
+    chips.push(`<span class="chip">◈ 运行模式：<strong>借壳桥接</strong></span>`);
+  }
   if (s.mc_group_enabled) {
     chips.push(`<span class="chip active-purple">◆ MC 群会话：<strong>开</strong>（${esc(s.mc_group_id || "mc")}）</span>`);
   } else {
