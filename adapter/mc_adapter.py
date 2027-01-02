@@ -144,6 +144,11 @@ _ADAPTER_CONFIG_METADATA = {
         "hint": "留空不校验；填写后校验 X-Bridge-Token 或 Authorization: Bearer。",
         "type": "string",
     },
+    "ignore_voice_subtitle_echo": {
+        "description": "忽略公屏语音字幕回声",
+        "hint": "开启（默认）：跳过日志脚本抓到的 [语音] <玩家> ... 字幕回声，防止与 SVC Voice Bridge Webhook 重复推送或绕过同伴收音半径；关闭：把公屏 [语音] 字幕还原为玩家发言。",
+        "type": "bool",
+    },
     "max_buffer": {
         "description": "公屏旁观缓冲行数",
         "hint": "session_mode=private 时最多攒多少行别人的公屏消息。",
@@ -423,6 +428,7 @@ class MinecraftNumenAdapter(McpMixin, ChatListenerMixin, InjectMixin, Platform):
             self_mc_name=self._str("self_mc_name"),
             owner_mc_name=self._str("owner_mc_name"),
             companion_name=self._str("companion_name"),
+            ignore_voice_subtitle_echo=self._bool("ignore_voice_subtitle_echo"),
         )
         if parsed.error:
             return web.json_response({"ok": False, "error": parsed.error}, status=400)

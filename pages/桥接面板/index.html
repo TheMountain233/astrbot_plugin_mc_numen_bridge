@@ -1243,6 +1243,17 @@
           <div class="hint warn-hint" id="chatListenSecHint">⚠ 安全警告：监听地址不是 127.0.0.1 / localhost 且未设置鉴权令牌，非本机来源均可伪造公屏消息！</div>
         </div>
 
+        <label class="switch-card" for="ignore_voice_subtitle_echo">
+          <div class="switch-info">
+            <div class="switch-title">忽略公屏语音字幕回声 <span class="scope-pill scope-both">双模式自动同步</span> <span class="key-code">ignore_voice_subtitle_echo</span></div>
+            <div class="switch-desc">推荐开启。同时运行 mc-chat.ps1 和 SVC Voice Bridge 语音 Mod 时，忽略日志采集到的 [语音] &lt;玩家&gt; 公屏字幕（避免重复送给 AI 或绕过收音范围）；仅靠 mc-chat.ps1 转发字幕、不启用 Mod Webhook 时可关闭，关闭后会自动识别真实说话人。</div>
+          </div>
+          <span class="mc-switch">
+            <input type="checkbox" id="ignore_voice_subtitle_echo" />
+            <span class="track"></span>
+          </span>
+        </label>
+
         <div class="field">
           <div class="field-label-row"><label for="say_mode">回复怎么说进游戏 <span class="scope-pill scope-both">双模式自动同步</span></label><span class="key-code">say_mode</span></div>
           <select id="say_mode">
@@ -1692,6 +1703,7 @@ function fillForm(c) {
     if (el) el.value = c[k] == null ? 0 : c[k];
   }
   $("chat_listen_enabled").checked = !!c.chat_listen_enabled;
+  $("ignore_voice_subtitle_echo").checked = c.ignore_voice_subtitle_echo !== false;
   $("mc_group_enabled").checked = !!c.mc_group_enabled;
   $("friend_bridge_enabled").checked = !!c.friend_bridge_enabled;
   $("wake_swallow_reply").checked = !!c.wake_swallow_reply;
@@ -1969,6 +1981,7 @@ async function saveConfig() {
     body[k] = Number.isFinite(v) ? Math.round(v) : 0;
   }
   body.chat_listen_enabled = $("chat_listen_enabled").checked;
+  body.ignore_voice_subtitle_echo = $("ignore_voice_subtitle_echo").checked;
   body.mc_group_enabled = $("mc_group_enabled").checked;
   body.friend_bridge_enabled = $("friend_bridge_enabled").checked;
   body.wake_swallow_reply = $("wake_swallow_reply").checked;

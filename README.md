@@ -129,7 +129,7 @@
 
 全部配置项定义在 `_conf_schema.json`（也可在 WebUI「桥接面板」修改），双模式下的同步规则如下：
 
-- **双模式自动同步（25 项）**：在 WebUI「桥接面板」保存，或在 AstrBot「消息平台 → `minecraft_numen`」修改，**两边自动双向同步并热重载生效**（`mc_group_enabled` 自动映射为独立平台的 `session_mode = group / private`）。切 `run_mode = adapter` 时如尚未添加 `minecraft_numen` 平台，还会自动按当前配置新建并启用。
+- **双模式自动同步（26 项）**：在 WebUI「桥接面板」保存，或在 AstrBot「消息平台 → `minecraft_numen`」修改，**两边自动双向同步并热重载生效**（`mc_group_enabled` 自动映射为独立平台的 `session_mode = group / private`）。切 `run_mode = adapter` 时如尚未添加 `minecraft_numen` 平台，还会自动按当前配置新建并启用。
 - **仅借壳 · 独立免填（5 项）**：仅借壳 QQ/OneBot 时需要（`owner_qq`、`bot_self_id`、`platform_id`、`friend_bridge_enabled`、`friend_bindings`）；独立平台模式无需填写。
 
 | 键 | 类型 | 默认 | 适用模式 | 说明 |
@@ -148,6 +148,7 @@
 | `chat_listen_host` | string | `127.0.0.1` | **双模式自动同步** | 监听地址；默认仅听本机。跨机器监听（如 `0.0.0.0`）时强烈建议配合 `chat_listen_token` |
 | `chat_listen_port` | int | `8766` | **双模式自动同步** | 公屏监听端口 |
 | `chat_listen_token` | string | 空 | **双模式自动同步** | 可选公屏监听鉴权令牌；留空不校验（适合 `127.0.0.1`），填写后 `/mc/chat` 需带 `X-Bridge-Token` 或 `Authorization: Bearer` |
+| `ignore_voice_subtitle_echo` | bool | `true` | **双模式自动同步** | 忽略 `mc-chat.ps1` 日志采集到的 `[语音] <玩家>` 公屏字幕回声，防止与 `svc_voice_bridge` Webhook 重复推送或绕过收音范围；关闭时可智能还原真实说话人与 `[语音]` 正文 |
 | `mc_group_enabled` | bool | `false` | **双模式自动同步** | 【借壳实验性】借壳控制 MC 假群开关，独立平台自动双向映射 `session_mode`（开=`group`，关=`private`）。**注意**：群会话与 QQ 私聊记忆隔离，想与 QQ 互通请保持关闭（`private`） |
 | `mc_group_id` | string | `mc` | **双模式自动同步** | MC 群会话的本地群标识（形如 `<平台>:GroupMessage:<这个值>`），不要填真实 QQ 群号（独立平台默认 `mc_world`） |
 | `friend_bridge_enabled` | bool | `false` | 仅借壳（独立免填） | 开启 QQ 好友私聊单向接入：对照表里的 QQ 发来私聊以本人身份进对话，仅在 QQ 回复、不转公屏 |

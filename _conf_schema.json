@@ -93,6 +93,12 @@
     "type": "string",
     "default": ""
   },
+  "ignore_voice_subtitle_echo": {
+    "description": "忽略公屏语音字幕回声（搭配 SVC Voice Bridge 推荐开启）",
+    "hint": "【双模式自动同步】开启（默认）：跳过 PC 日志脚本抓到的 [语音] <玩家> ... 公屏字幕回声，避免与 SVC Voice Bridge 的 Webhook 重复发两遍或绕过同伴收音半径；关闭：将公屏里的 [语音] <玩家> 字幕解析为该玩家的语音发言。",
+    "type": "bool",
+    "default": true
+  },
   "owner_mc_name": {
     "description": "主人在 MC 里的名字",
     "hint": "【双模式自动同步】主人在 MC 里的名字；MCP <query> 和私聊模式只认这个名字说的话，留空则不识别主人（开启群会话后，公屏发言仍会以玩家名/系统身份进入群窗口）。",

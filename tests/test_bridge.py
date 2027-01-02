@@ -1618,5 +1618,76 @@ class TestWorldContextTagging(unittest.IsolatedAsyncioTestCase):
         await bridge2.terminate()
 
 
+class TestVoiceSubtitleEchoHandling(unittest.TestCase):
+    def setUp(self):
+        self.constants = importlib.import_module(f"{PKG_NAME}.constants")
+        self.chat_parser = importlib.import_module(f"{PKG_NAME}.core.chat_parser")
+        self.main_mod = importlib.import_module(f"{PKG_NAME}.main")
+        self.adapter_mod = importlib.import_module(f"{PKG_NAME}.adapter.mc_adapter")
+
+    def test_ignores_log_voice_subtitle_echo_by_default(self):
+        for line in (
+            "[语音] <Alice> 今天去挖矿吧",
+            "【语音】 <Bob> 过来帮我搭桥",
+            "[Voice] <Steve> hello there",
+        ):
+            parsed = self.chat_parser.parse_chat_payload(
+                {"line": line},
+                self_mc_name="Hikari",
+                companion_name="Hikari",
+            )
+            self.assertEqual(parsed.ignored_reason, "voice_subtitle_echo", msg=f"Should ignore {line}")
+            self.assertEqual(parsed.error, "")
+
+    def test_allows_direct_svc_voice_webhook_even_when_ignore_echo_enabled(self):
+        parsed = self.chat_parser.parse_chat_payload(
+            {
+                "line": "<Alice> [语音] 今天去挖矿吧",
+                "source": "svc_voice",
+                "pack": "机械动力",
+                "world": "生存档1",
+            },
+            self_mc_name="Hikari",
+            companion_name="Hikari",
+            ignore_voice_subtitle_echo=True,
+        )
+        self.assertEqual(parsed.ignored_reason, "")
+        self.assertEqual(parsed.error, "")
+        self.assertEqual(parsed.name, "Alice")
+        self.assertEqual(parsed.text, "[语音] 今天去挖矿吧")
+
+    def test_parses_real_speaker_when_ignore_voice_subtitle_echo_disabled(self):
+        parsed = self.chat_parser.parse_chat_payload(
+            {"line": "[语音] <Alice> 帮我带点木头"},
+            self_mc_name="Hikari",
+            companion_name="Hikari",
+            ignore_voice_subtitle_echo=False,
+        )
+        self.assertEqual(parsed.ignored_reason, "")
+        self.assertEqual(parsed.error, "")
+        self.assertEqual(parsed.name, "Alice")
+        self.assertEqual(parsed.text, "[语音] 帮我带点木头")
+
+    def test_voice_subtitle_self_echo_filtered_when_disabled(self):
+        parsed = self.chat_parser.parse_chat_payload(
+            {"line": "[语音] <Hikari> 好的这就来"},
+            self_mc_name="Hikari",
+            companion_name="Hikari",
+            ignore_voice_subtitle_echo=False,
+        )
+        self.assertEqual(parsed.ignored_reason, "self")
+        self.assertEqual(parsed.error, "")
+
+    def test_ignore_voice_subtitle_echo_in_defaults_sync_and_schema(self):
+        self.assertTrue(self.constants.DEFAULTS["ignore_voice_subtitle_echo"])
+        self.assertTrue(self.constants.ADAPTER_DEFAULTS["ignore_voice_subtitle_echo"])
+        self.assertIn("ignore_voice_subtitle_echo", self.constants._BOOL_FIELDS)
+        self.assertIn("ignore_voice_subtitle_echo", self.main_mod.McBridge._SHARED_BOOL_SYNC_KEYS)
+        self.assertIn("ignore_voice_subtitle_echo", self.adapter_mod._ADAPTER_CONFIG_METADATA)
+        schema = json.loads((REPO_ROOT / "_conf_schema.json").read_text(encoding="utf-8"))
+        self.assertIn("ignore_voice_subtitle_echo", schema)
+        self.assertIs(schema["ignore_voice_subtitle_echo"]["default"], True)
+
+
 if __name__ == "__main__":
     unittest.main()

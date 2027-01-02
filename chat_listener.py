@@ -81,6 +81,7 @@ class ChatListenerMixin:
             self_mc_name=self._str("self_mc_name"),
             owner_mc_name=self._str("owner_mc_name"),
             companion_name=self._str("companion_name"),
+            ignore_voice_subtitle_echo=self._bool("ignore_voice_subtitle_echo"),
         )
         if parsed.error:
             return web.json_response({"ok": False, "error": parsed.error}, status=400)
