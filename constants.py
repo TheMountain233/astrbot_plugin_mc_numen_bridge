@@ -8,7 +8,7 @@ PLUGIN_NAME = "astrbot_plugin_mc_numen_bridge"
 
 PLATFORM_ADAPTER_NAME = "minecraft_numen"
 
-PLUGIN_VERSION = "1.0.1"
+PLUGIN_VERSION = "1.0.2"
 
 _NUMEN_TOOL_SKIP = ("get_events", "say")
 
@@ -27,6 +27,7 @@ DEFAULTS = {
     "chat_listen_host": "127.0.0.1",
     "chat_listen_port": 8766,
     "chat_listen_token": "",
+    "ignore_voice_subtitle_echo": True,
     "owner_mc_name": "",
     "self_mc_name": "",
     "max_buffer": 40,
@@ -67,6 +68,7 @@ ADAPTER_DEFAULTS = {
     "chat_listen_host": "127.0.0.1",
     "chat_listen_port": 8766,
     "chat_listen_token": "",
+    "ignore_voice_subtitle_echo": True,
     "max_buffer": 40,
     "public_flush_seconds": 30,
     "wake_interval_seconds": 0,
@@ -97,6 +99,8 @@ _CHAT_LINE_RE = re.compile(r"^<([^>]{1,32})>\s*(.*)$")
 
 _SAY_LINE_RE = re.compile(r"^\[([^\]]{1,32})\]\s*(.+)$")
 
+_VOICE_SUBTITLE_RE = re.compile(r"^\s*(?:\[语音\]|【语音】|\[voice\])\s*<([^>]{1,32})>\s*(.*)$", re.I)
+
 _INT_FIELDS = {
     "poll_wait_seconds": (1, 50),
     "backoff_seconds": (1, 60),
@@ -125,8 +129,14 @@ _STR_FIELDS = {
     "world_name": 48,
 }
 
-_BOOL_FIELDS = ("chat_listen_enabled", "friend_bridge_enabled", "mc_group_enabled",
-                "wake_swallow_reply", "world_tag_enabled")
+_BOOL_FIELDS = (
+    "chat_listen_enabled",
+    "ignore_voice_subtitle_echo",
+    "friend_bridge_enabled",
+    "mc_group_enabled",
+    "wake_swallow_reply",
+    "world_tag_enabled",
+)
 
 _BARE_NAME_RE = re.compile(r"^([^:：\s]{1,32})[:：]\s*(.+)$")
 

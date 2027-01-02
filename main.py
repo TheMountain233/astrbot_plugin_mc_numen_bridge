@@ -215,6 +215,7 @@ class McBridge(McpMixin, ChatListenerMixin, InjectMixin, PanelApiMixin, Star):
     )
     _SHARED_BOOL_SYNC_KEYS = (
         "chat_listen_enabled",
+        "ignore_voice_subtitle_echo",
         "wake_swallow_reply",
         "world_tag_enabled",
     )

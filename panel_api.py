@@ -55,6 +55,7 @@ class PanelApiMixin:
             "chat_listen_port": rt._int("chat_listen_port"),
             "chat_listen_token_set": bool(rt._str("chat_listen_token")),
             "chat_listen_insecure": rt._is_chat_listen_insecure(),
+            "ignore_voice_subtitle_echo": rt._bool("ignore_voice_subtitle_echo"),
             "buffer_count": len(rt._public_buffer),
             "max_buffer": rt._int("max_buffer"),
             "public_flush_seconds": rt._int("public_flush_seconds"),

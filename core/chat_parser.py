@@ -11,6 +11,7 @@ from ..constants import (
     _QUERY_TAG_RE,
     _SAY_LINE_RE,
     _SPEAKER_PAREN_RE,
+    _VOICE_SUBTITLE_RE,
 )
 
 
@@ -30,24 +31,34 @@ def parse_chat_payload(
     self_mc_name: str = "",
     owner_mc_name: str = "",
     companion_name: str = "",
+    ignore_voice_subtitle_echo: bool = True,
 ) -> ParsedChatLine:
-    """解析 /mc/chat 收到的 dict 载荷，统一处理新旧格式与自回声/转述过滤。"""
+    """解析 /mc/chat 收到的 dict 载荷，统一处理新旧格式与自回声/转述/语音字幕回声过滤。"""
     line = str(data.get("line") or "").strip()
     name = str(data.get("name") or "").strip()[:32]
     text = str(data.get("text") or "").strip()
+    source = str(data.get("source") or "").strip().lower()
     if line:
-        match = _CHAT_LINE_RE.match(line)
-        if match:
-            name = match.group(1).strip()[:32]
-            text = match.group(2).strip()[:500]
+        voice_sub = None if source == "svc_voice" else _VOICE_SUBTITLE_RE.match(line)
+        if voice_sub:
+            if ignore_voice_subtitle_echo:
+                return ParsedChatLine("", "", "", False, ignored_reason="voice_subtitle_echo")
+            name = voice_sub.group(1).strip()[:32]
+            body = voice_sub.group(2).strip()[:490]
+            text = f"[语音] {body}" if body else ""
         else:
-            say = _SAY_LINE_RE.match(line)
-            if say:
-                name = say.group(1).strip()[:32]
-                text = say.group(2).strip()[:500]
+            match = _CHAT_LINE_RE.match(line)
+            if match:
+                name = match.group(1).strip()[:32]
+                text = match.group(2).strip()[:500]
             else:
-                name = ""
-                text = line[:500]
+                say = _SAY_LINE_RE.match(line)
+                if say:
+                    name = say.group(1).strip()[:32]
+                    text = say.group(2).strip()[:500]
+                else:
+                    name = ""
+                    text = line[:500]
 
     self_cf = str(self_mc_name or "").strip().casefold()
     owner_cf = str(owner_mc_name or "").strip().casefold()
